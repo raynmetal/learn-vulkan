@@ -120,6 +120,20 @@ private:
     void createLogicalDevice();
 
     /**
+     * @brief Creates actual render targets as a subregion of a swap chain image.
+     *
+     */
+    void createImageViews();
+
+    /**
+     * @brief Creates the configuration of state required to perform a particular
+     * rendering/compute operation, including shader programs, blend rules, activation
+     * or deactivation of different GPU pipeline stages, and so on.
+     *
+     */
+    void createGraphicsPipeline();
+
+    /**
      * @brief A pointer to some kind of state struct, with wrappers over C-like Vulkan
      * functions describing the current platform.
      *
@@ -185,6 +199,13 @@ private:
     std::vector<vk::Image> mSwapChainImages {};
 
     /**
+     * @brief Views into swap chain images defining the render target, i.e.,
+     * which subset of the swap chain image should be written to, and how.
+     *
+     */
+    std::vector<vk::raii::ImageView> mSwapChainImageViews {};
+
+    /**
      * @brief The chosen format for our surface, usually 8 bits per color channel
      * in non-linear space.
      *
@@ -196,6 +217,7 @@ private:
      *
      */
     vk::Extent2D mSwapChainExtent {};
+
 };
 
 #endif

@@ -25,6 +25,8 @@ void HelloTriangleApplication::initVulkan() {
     pickPhysicalDevice();
     createLogicalDevice();
     createSwapChain();
+    createImageViews();
+    createGraphicsPipeline();
 }
 
 void HelloTriangleApplication::createVulkanInstance() {
@@ -156,6 +158,28 @@ void HelloTriangleApplication::createSwapChain() {
     // actually create and store reference to the swap chain and its images
     mSwapChain = vk::raii::SwapchainKHR{ mVulkanDeviceLogical, swapChainCreateInfo };
     mSwapChainImages = mSwapChain.getImages();
+}
+
+void HelloTriangleApplication::createImageViews() {
+    assert(mSwapChainImageViews.empty() && "Swap chain images have already been initialized");
+    vk::ImageViewCreateInfo imageViewCreateInfo {};
+    imageViewCreateInfo.viewType = vk::ImageViewType::e2D;
+    imageViewCreateInfo.format = mSwapChainSurfaceFormat.format;
+    imageViewCreateInfo.subresourceRange = {
+        vk::ImageAspectFlagBits::eColor,
+        0,
+        1,
+        0,
+        1,
+    };
+
+    for(const auto& image: mSwapChainImages) {
+        imageViewCreateInfo.image = image;
+        mSwapChainImageViews.emplace_back(mVulkanDeviceLogical, imageViewCreateInfo);
+    }
+}
+
+void HelloTriangleApplication::createGraphicsPipeline()  {
 }
 
 void HelloTriangleApplication::pickPhysicalDevice() {
