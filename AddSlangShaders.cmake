@@ -47,11 +47,13 @@ function(add_slang_shaders TARGET_NAME)
         list(APPEND SHADER_PRODUCTS "${SHADER_PRODUCT_NAME}")
     endforeach()
 
-    add_custom_command(
-        OUTPUT ${SHADER_PRODUCTS}
+    add_custom_target(${TARGET_NAME}-shaders ALL
         ${SHADER_COMMANDS}
-        COMMENT "Compiling Shaders [${TARGET_NAME}]"
         DEPENDS ${SHADER_SOURCE_FILES}
+        BYPRODUCTS ${SHADER_PRODUCTS}
+        COMMENT "Compiling Shaders [${TARGET_NAME}]"
+        VERBATIM
     )
+
 endfunction()
 
