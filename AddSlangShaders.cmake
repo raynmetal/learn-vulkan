@@ -1,4 +1,4 @@
-function(add_slang_shaders TARGET_NAME)
+function(add_slang_shaders TARGET_NAME SUBDIR)
     # the actual shader files are specified after the target name
     set(SHADER_SOURCE_FILES ${ARGN})
 
@@ -10,9 +10,9 @@ function(add_slang_shaders TARGET_NAME)
         )
     endif()
 
-    # Check whether this is a valid target to add a dependency to
-    if(NOT TARGET ${TARGET_NAME})
-        message(FATAL_ERROR "This target does not exist.")
+    # Check whether this is a target that already exists
+    if(TARGET ${TARGET_NAME})
+        message(FATAL_ERROR "This target already exists")
     endif()
 
     # Ensure that the slang package has been included
@@ -23,37 +23,38 @@ function(add_slang_shaders TARGET_NAME)
     endif()
     message("${SLANGC_EXECUTABLE} is present")
 
-    set(SHADER_COMMANDS)
-    set(SHADER_PRODUCTS)
+    set(SHADER_DIR
+        "${CMAKE_CURRENT_BINARY_DIR}/${SUBDIR}"
+    )
+    set(SHADER_PRODUCT_FILE
+        "${SHADER_DIR}/${TARGET_NAME}.spv"
+    )
 
-    foreach(SHADER_SOURCE IN LISTS SHADER_SOURCE_FILES)
-        cmake_path(ABSOLUTE_PATH SHADER_SOURCE NORMALIZE)
-        cmake_path(GET SHADER_SOURCE FILENAME SHADER_NAME)
-        set(SHADER_PRODUCT_NAME
-            "${CMAKE_CURRENT_BINARY_DIR}/${SHADER_NAME}.spv"
-        )
+    list(APPEND SHADER_COMMANDS "${SLANGC_EXECUTABLE}")
+    list(APPEND SHADER_COMMANDS
+        $<PATH:ABSOLUTE_PATH,${SHADER_SOURCE_FILES},${CMAKE_CURRENT_LIST_DIR}>
+    )
+    list(APPEND SHADER_COMMANDS -target spirv)
+    list(APPEND SHADER_COMMANDS -profile spirv_1_4)
+    list(APPEND SHADER_COMMANDS -emit-spirv-directly)
+    list(APPEND SHADER_COMMANDS -fvk-use-entrypoint-name)
+    list(APPEND SHADER_COMMANDS -entry vertMain)
+    list(APPEND SHADER_COMMANDS -entry fragMain)
+    list(APPEND SHADER_COMMANDS -o "${SHADER_PRODUCT_FILE}")
 
-        # Build the shader compilation command
-        list(APPEND SHADER_COMMANDS COMMAND)
-        list(APPEND SHADER_COMMANDS "${SLANGC_EXECUTABLE}")
-        list(APPEND SHADER_COMMANDS "${SHADER_SOURCE}")
-        list(APPEND SHADER_COMMANDS -target spirv)
-        list(APPEND SHADER_COMMANDS -profile spirv_1_4)
-        list(APPEND SHADER_COMMANDS -emit-spirv-directly)
-        list(APPEND SHADER_COMMANDS -fvk-use-entrypoint-name)
-        list(APPEND SHADER_COMMANDS -entry vertMain)
-        list(APPEND SHADER_COMMANDS -entry fragMain)
-        list(APPEND SHADER_COMMANDS -o "${SHADER_PRODUCT_NAME}")
-        list(APPEND SHADER_PRODUCTS "${SHADER_PRODUCT_NAME}")
-    endforeach()
-
-    add_custom_target(${TARGET_NAME}-shaders ALL
-        ${SHADER_COMMANDS}
-        DEPENDS ${SHADER_SOURCE_FILES}
-        BYPRODUCTS ${SHADER_PRODUCTS}
+    add_custom_command(
+        OUTPUT ${SHADER_DIR}
+        COMMAND ${CMAKE_COMMAND} -E make_directory
+            ${SHADER_DIR}
+    )
+    add_custom_command(
+        OUTPUT ${SHADER_PRODUCT_FILE}
+        COMMAND ${SHADER_COMMANDS}
+        DEPENDS ${SHADER_SOURCE_FILES} ${SHADER_DIR}
         COMMENT "Compiling Shaders [${TARGET_NAME}]"
         VERBATIM
     )
+    add_custom_target(${TARGET_NAME} DEPENDS ${SHADER_PRODUCT_FILE})
 
 endfunction()
 

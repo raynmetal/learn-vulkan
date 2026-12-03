@@ -23,18 +23,22 @@ find_package(glm 1.0 REQUIRED)
 find_package(Vulkan)
 find_package(assimp 6.0 REQUIRED)
 find_package(slang REQUIRED)
+include(AddSlangShaders.cmake)
 
-target_link_libraries(hello-triangle PUBLIC
+add_slang_shaders(
+    hello-triangle-shader
+    shaders
+    src/shaders/hello-triangle.slang
+)
+
+target_link_libraries(hello-triangle PRIVATE
     Vulkan::Vulkan
     SDL3::SDL3
     glm::glm
     assimp::assimp
 )
-
-include(AddSlangShaders.cmake)
-
-add_slang_shaders(hello-triangle
-    src/shaders/hello-triangle.slang
+add_dependencies(hello-triangle
+    hello-triangle-shader
 )
 
 set(CPACK_RESOURCE_FILE_README ${CMAKE_CURRENT_SOURCE_DIR}/README.md)
