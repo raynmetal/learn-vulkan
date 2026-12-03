@@ -6,6 +6,7 @@ add_executable(hello-triangle WIN32)
 
 target_sources(
     hello-triangle
+
     # Ur application sources
     PRIVATE
         src/hello_triangle_application.cpp
@@ -37,9 +38,7 @@ target_link_libraries(hello-triangle PRIVATE
     glm::glm
     assimp::assimp
 )
-add_dependencies(hello-triangle
-    hello-triangle-shader
-)
+add_dependencies(hello-triangle hello-triangle-shader)
 
 set(CPACK_RESOURCE_FILE_README ${CMAKE_CURRENT_SOURCE_DIR}/README.md)
 

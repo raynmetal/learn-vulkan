@@ -1,3 +1,4 @@
+#include <fstream>
 #include <iostream>
 #include <map>
 #include <string>
@@ -180,6 +181,10 @@ void HelloTriangleApplication::createImageViews() {
 }
 
 void HelloTriangleApplication::createGraphicsPipeline()  {
+    // create a wrapper over shader source code defined in spir-v
+    const vk::raii::ShaderModule shaderModule { createShaderModule(
+       ReadFile("shaders/hello-triangle-shader.spv")
+    ) };
 }
 
 void HelloTriangleApplication::pickPhysicalDevice() {
@@ -450,3 +455,28 @@ uint32_t HelloTriangleApplication::ChooseSwapMinImageCount(const vk::SurfaceCapa
     return minImageCount;
 }
 
+std::vector<char> HelloTriangleApplication::ReadFile(const std::string& filename) {
+    std::ifstream file { filename, std::ios::ate | std::ios::binary };
+    if(!file.is_open()) {
+        throw std::runtime_error("failed to open file!");
+    }
+
+    // reserve capacity for as many bytes as present in the file
+    std::vector<char> buffer(file.tellg());
+
+    file.seekg(0, std::ios::beg);
+    file.read(buffer.data(), static_cast<std::streamsize>(buffer.size()));
+    file.close();
+
+    return buffer;
+}
+
+vk::raii::ShaderModule HelloTriangleApplication::createShaderModule(const std::vector<char>& code) const {
+    vk::ShaderModuleCreateInfo createInfo {};
+    createInfo.codeSize = code.size();
+    // vector's default allocator already makes sure that data satisfies
+    // uint32_t alignment requirements, which makes this safe
+    createInfo.pCode = reinterpret_cast<const uint32_t*>(code.data());
+
+    return vk::raii::ShaderModule{ mVulkanDeviceLogical, createInfo};
+}

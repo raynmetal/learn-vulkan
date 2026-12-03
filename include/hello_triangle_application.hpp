@@ -15,6 +15,13 @@ public:
     void run();
 
 private:
+    /**
+     * @brief Reads a whole file and returns a vector of chars, i.e., bytes.
+     *
+     */
+    static std::vector<char> ReadFile(const std::string& filename);
+
+    
 
     /**
      * @brief Select the surface format that best suits our needs.
@@ -22,7 +29,9 @@ private:
      * Here, we want 32 bit BGRA in standard, non-linear space
      *
      */
-    static vk::SurfaceFormatKHR ChooseSwapSurfaceFormat(const std::vector<vk::SurfaceFormatKHR>& availableFormats);
+    static vk::SurfaceFormatKHR ChooseSwapSurfaceFormat(
+        const std::vector<vk::SurfaceFormatKHR>& availableFormats
+    );
 
     /**
      * @brief Select the presentation mode best suited for the application.
@@ -132,6 +141,14 @@ private:
      *
      */
     void createGraphicsPipeline();
+
+    /**
+     * @brief Creates a simple wrapper around shader bytecode, to be held onto until
+     * the shader is used to create a graphics pipeline.
+     *
+     */
+    [[nodiscard]]
+    vk::raii::ShaderModule createShaderModule(const std::vector<char>& code) const;
 
     /**
      * @brief A pointer to some kind of state struct, with wrappers over C-like Vulkan
