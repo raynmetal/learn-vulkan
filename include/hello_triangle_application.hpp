@@ -21,8 +21,6 @@ private:
      */
     static std::vector<char> ReadFile(const std::string& filename);
 
-    
-
     /**
      * @brief Select the surface format that best suits our needs.
      *
@@ -197,6 +195,14 @@ private:
     vk::raii::Queue mVulkanGraphicsQueue { nullptr };
 
     /**
+     * @brief The shader-program color-attachment vertex-layout uniform-layout
+     * combo that defines the state we want the GPU to be in when we perform
+     * this particular rendering pass.
+     *
+     */
+    vk::raii::Pipeline mGraphicsPipeline { nullptr };
+
+    /**
      * @brief SDL wrapper over OS specific Window, allowing us to query information about
      * it, receive events related to it, or to draw on it.
      *
@@ -235,6 +241,12 @@ private:
      */
     vk::Extent2D mSwapChainExtent {};
 
+    /**
+     * @brief Holds layout for uniform data, set by the application for the graphics
+     * pipeline at the time of rendering.
+     *
+     */
+    vk::raii::PipelineLayout mPipelineLayout { nullptr };
 };
 
 #endif

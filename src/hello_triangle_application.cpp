@@ -181,10 +181,133 @@ void HelloTriangleApplication::createImageViews() {
 }
 
 void HelloTriangleApplication::createGraphicsPipeline()  {
-    // create a wrapper over shader source code defined in spir-v
+    // create a wrapper over shader source code defined in spir-v, essentially
+    // a library of shader functions and variables
     const vk::raii::ShaderModule shaderModule { createShaderModule(
        ReadFile("shaders/hello-triangle-shader.spv")
     ) };
+
+    // define vertex shader stage properties
+    vk::PipelineShaderStageCreateInfo vertShaderStageInfo {};
+    vertShaderStageInfo.stage = vk::ShaderStageFlagBits::eVertex;
+    vertShaderStageInfo.module = shaderModule;
+    vertShaderStageInfo.pName = "vertMain";
+    // `.pSpecializationInfo` allows us to set constants ahead of time, allowing
+    // Vulkan to eliminate unnecessary branching depending on such a constant
+
+    // define fragment shader stage properties
+    vk::PipelineShaderStageCreateInfo fragShaderStageInfo {};
+    fragShaderStageInfo.stage = vk::ShaderStageFlagBits::eFragment;
+    fragShaderStageInfo.module = shaderModule;
+    fragShaderStageInfo.pName = "fragMain";
+
+    const std::array<vk::PipelineShaderStageCreateInfo, 2> shaderStages {
+        vertShaderStageInfo,
+        fragShaderStageInfo,
+    };
+
+    // exclude viewport and scissor properties from being baked into the
+    // graphics pipeline
+    const std::vector<vk::DynamicState> dynamicStates {
+        vk::DynamicState::eViewport,
+        vk::DynamicState::eScissor,
+    };
+    vk::PipelineDynamicStateCreateInfo dynamicStateCreateInfo {};
+    dynamicStateCreateInfo.dynamicStateCount = dynamicStates.size();
+    dynamicStateCreateInfo.pDynamicStates = dynamicStates.data();
+
+    // define structure of vertex input (unused for the time being)
+    // `.pVertexBindingDescriptions` and `.pVertexAttributeDescriptions`
+    // describe this structure.
+    vk::PipelineVertexInputStateCreateInfo vertexInputInfo {};
+
+    // configure primitive assembly to group every 3 vertices into 1 triangle
+    vk::PipelineInputAssemblyStateCreateInfo inputAssemblyState {};
+    inputAssemblyState.topology = vk::PrimitiveTopology::eTriangleList;
+
+    // create viewport and scissor state
+    vk::PipelineViewportStateCreateInfo viewportState {};
+    // use `.pViewports` if viewport size should be baked
+    viewportState.viewportCount = 1;
+    // use `.pScissors` if scissor state should be baked
+    viewportState.scissorCount = 1;
+
+    // configure rasterizer, including vertex winding, polygon mode, face culling
+    // line width, clamping, etc.
+    vk::PipelineRasterizationStateCreateInfo rasterizationState {};
+    rasterizationState.depthClampEnable = vk::False;
+    rasterizationState.rasterizerDiscardEnable = vk::False;
+    rasterizationState.polygonMode = vk::PolygonMode::eFill;
+    rasterizationState.cullMode = vk::CullModeFlagBits::eBack;
+    // shouldn't this be counter-clockwise?
+    rasterizationState.frontFace = vk::FrontFace::eClockwise;
+    rasterizationState.depthBiasEnable = vk::False;
+    rasterizationState.lineWidth = 1.f;
+
+    // disable multisampling for the time being
+    vk::PipelineMultisampleStateCreateInfo multisamplingState {};
+    multisamplingState.rasterizationSamples = vk::SampleCountFlagBits::e1;
+    multisamplingState.sampleShadingEnable = vk::False;
+
+    // color blending state, left disabled for the time being
+    vk::PipelineColorBlendAttachmentState colorBlendAttachment {};
+    colorBlendAttachment.blendEnable = vk::False;
+    colorBlendAttachment.colorWriteMask = (
+        vk::ColorComponentFlagBits::eR
+        | vk::ColorComponentFlagBits::eG
+        | vk::ColorComponentFlagBits::eB
+        | vk::ColorComponentFlagBits::eA
+    );
+    vk::PipelineColorBlendStateCreateInfo colorBlendingState {};
+    colorBlendingState.logicOpEnable = vk::False;
+    colorBlendingState.logicOp = vk::LogicOp::eCopy;
+    colorBlendingState.attachmentCount = 1;
+    colorBlendingState.pAttachments = &colorBlendAttachment;
+
+    // set up storage for uniforms associated with this graphics pipeline
+    vk::PipelineLayoutCreateInfo pipelineLayoutInfo {};
+    pipelineLayoutInfo.setLayoutCount = 0;
+    pipelineLayoutInfo.pushConstantRangeCount = 0;
+    mPipelineLayout = vk::raii::PipelineLayout{
+        mVulkanDeviceLogical, pipelineLayoutInfo
+    };
+
+    // specify the attachment formats used during (dynamic) rendering
+    vk::PipelineRenderingCreateInfo pipelineRenderingCreateInfo {};
+    pipelineRenderingCreateInfo.colorAttachmentCount = 1;
+    pipelineRenderingCreateInfo.pColorAttachmentFormats = &mSwapChainSurfaceFormat.format;
+
+    // fill graphics pipeline create info with whatever's been gathered thus
+    // far
+    vk::GraphicsPipelineCreateInfo graphicsPipelineCreateInfo {};
+    graphicsPipelineCreateInfo.stageCount = 2;
+    graphicsPipelineCreateInfo.pStages = shaderStages.data();
+    graphicsPipelineCreateInfo.pVertexInputState = &vertexInputInfo;
+    graphicsPipelineCreateInfo.pInputAssemblyState = &inputAssemblyState;
+    graphicsPipelineCreateInfo.pViewportState = &viewportState;
+    graphicsPipelineCreateInfo.pRasterizationState = &rasterizationState;
+    graphicsPipelineCreateInfo.pMultisampleState = &multisamplingState;
+    graphicsPipelineCreateInfo.pColorBlendState = &colorBlendingState;
+    graphicsPipelineCreateInfo.pDynamicState = &dynamicStateCreateInfo;
+    graphicsPipelineCreateInfo.layout = mPipelineLayout;
+    graphicsPipelineCreateInfo.renderPass = nullptr; // set dynamically, hence empty
+    // `.basePipelineHandle` for a base pipeline that's being overriden
+    // and `.basePipelineIndex` to reference a base pipeline that will be
+    // created later
+
+    const vk::StructureChain<
+        vk::GraphicsPipelineCreateInfo, vk::PipelineRenderingCreateInfo
+    > pipelineCreateInfoChain {
+        graphicsPipelineCreateInfo, pipelineRenderingCreateInfo
+    };
+
+    // finally create our triangle rendering graphics pipeline
+    mGraphicsPipeline = vk::raii::Pipeline {
+        mVulkanDeviceLogical,
+        nullptr, // pipeline cache object, can be reused across multiple calls
+                 // to vk::raii::Pipeline constructors
+        pipelineCreateInfoChain.get<vk::GraphicsPipelineCreateInfo>()
+    };
 }
 
 void HelloTriangleApplication::pickPhysicalDevice() {
