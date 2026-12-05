@@ -686,6 +686,9 @@ void HelloTriangleApplication::mainLoop() {
 
         drawFrame();
     }
+
+    // wait for all device operations to finish before exiting
+    mDeviceLogical.waitIdle();
 }
 
 void HelloTriangleApplication::cleanup() {
