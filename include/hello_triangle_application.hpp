@@ -47,6 +47,12 @@ private:
     static vk::PresentModeKHR ChooseSwapPresentMode(const std::vector<vk::PresentModeKHR>& availablePresentModes);
 
     /**
+     * @brief Select the number of images required to be available in the swap chain at minimum.
+     *
+     */
+    static uint32_t ChooseSwapMinImageCount(const vk::SurfaceCapabilitiesKHR& capabilities);
+
+    /**
      * @brief Select the resolution of the swap chain images, usually the resolution of the
      * allocated window in pixels.
      *
@@ -54,12 +60,6 @@ private:
      *
      */
     vk::Extent2D chooseSwapExtent(const vk::SurfaceCapabilitiesKHR& capabilities);
-
-    /**
-     * @brief Select the number of images required to be available in the swap chain at minimum.
-     *
-     */
-    static uint32_t ChooseSwapMinImageCount(const vk::SurfaceCapabilitiesKHR& capabilities);
 
     /**
      * @brief Makes SDL create a Vulkan-compatible window on our behalf
@@ -123,6 +123,8 @@ private:
      * @brief Creates a logical device exposing the capabilities of the selected
      * physical GPU device.
      *
+     * Also sets mVulkanDeviceGraphicsQueueIndex.
+     *
      */
     void createLogicalDevice();
 
@@ -141,6 +143,20 @@ private:
     void createGraphicsPipeline();
 
     /**
+     * @brief Create storage for GPU commands sent from the CPU, from which
+     * we can create command buffers.
+     *
+     */
+    void createCommandPool();
+
+    /**
+     * @brief Create the actual buffer on which we'll record the commands we want
+     * to send to the GPU.
+     *
+     */
+    void createCommandBuffer();
+
+    /**
      * @brief Creates a simple wrapper around shader bytecode, to be held onto until
      * the shader is used to create a graphics pipeline.
      *
@@ -149,32 +165,63 @@ private:
     vk::raii::ShaderModule createShaderModule(const std::vector<char>& code) const;
 
     /**
+     * @brief Fill the allocated command buffer with the set of commands we'd
+     * like the application to send to the GPU for this frame.
+     *
+     * @param imageIndex The index of the swapchain image we'd like to write to.
+     *
+     */
+    void recordCommandBuffer(uint32_t imageIndex);
+
+    /**
+     * @brief Push command to the command buffer to transition image layout before
+     * and after rendering, per specified parameters.
+     *
+     * @param imageIndex The swap chain image being transitioned
+     * @param oldLayout The expected layout of the attachment, before we start rendering
+     * @param newLayout The layout to be transitioned to, optimized for some purpose
+     * @param srcAccessMask  TODO: research
+     * @param dstAccessMask  TODO: research
+     * @param srcStageMask  TODO: research
+     * @param dstStageMask  TODO: research
+     */
+    void recordImageLayoutTransition(
+        uint32_t imageIndex,
+        vk::ImageLayout oldLayout,
+        vk::ImageLayout newLayout,
+        vk::AccessFlags2 srcAccessMask,
+        vk::AccessFlags2 dstAccessMask,
+        vk::PipelineStageFlags2 srcStageMask,
+        vk::PipelineStageFlags2 dstStageMask
+    );
+
+    /**
      * @brief A pointer to some kind of state struct, with wrappers over C-like Vulkan
      * functions describing the current platform.
      *
      */
-    vk::raii::Context mVulkanContext {};
+    vk::raii::Context mContext {};
 
     /**
      * @brief Vulkan instance, analogous to OpenGL state context, or the stuff actually
      * keeping track of this application's GPU resources and tags.
      *
      */
-    vk::raii::Instance mVulkanInstance { nullptr };
+    vk::raii::Instance mInstance { nullptr };
 
     /**
      * @brief The "surface" of the window allocated to our application by the platform's
      * operating system, a render target for our Vulkan rendering pipeline.
      *
      */
-    vk::raii::SurfaceKHR mVulkanSurface { nullptr };
+    vk::raii::SurfaceKHR mSurface { nullptr };
 
     /**
      * @brief Information about (w.r.t. this application) best GPU hardware available on
      * this platform, to be utilized for rendering.
      *
      */
-    vk::raii::PhysicalDevice mVulkanDevicePhysical { nullptr };
+    vk::raii::PhysicalDevice mDevicePhysical { nullptr };
 
     /**
      * @brief Software representation of live GPU being utilized for rendering, with
@@ -184,7 +231,13 @@ private:
      * shaders, textures, geometry, etc.
      *
      */
-    vk::raii::Device mVulkanDeviceLogical { nullptr };
+    vk::raii::Device mDeviceLogical { nullptr };
+
+    /**
+     * @brief The index of the graphics queue on the GPU selected for rendering.
+     *
+     */
+    uint32_t mDevicePhysicalGraphicsQueueIndex { ~0u };
 
     /**
      * @brief Command queue on which all graphics related rendering commands will be
@@ -192,7 +245,7 @@ private:
      * parameter settings, etc.
      *
      */
-    vk::raii::Queue mVulkanGraphicsQueue { nullptr };
+    vk::raii::Queue mGraphicsQueue { nullptr };
 
     /**
      * @brief The shader-program color-attachment vertex-layout uniform-layout
@@ -247,6 +300,19 @@ private:
      *
      */
     vk::raii::PipelineLayout mPipelineLayout { nullptr };
+
+    /**
+     * @brief Storage allocated for queued GPU commands, from which we can create
+     * and use command buffers.
+     *
+     */
+    vk::raii::CommandPool mCommandPool { nullptr };
+
+    /**
+     * @brief Command buffer on which we'll record our CPU-side GPU commands.
+     *
+     */
+    vk::raii::CommandBuffer mCommandBuffer { nullptr };
 };
 
 #endif

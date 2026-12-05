@@ -11,6 +11,7 @@
 #include <vulkan/vulkan_raii.hpp>
 
 #include "hello_triangle_application.hpp"
+#include "vulkan/vulkan.hpp"
 
 void HelloTriangleApplication::run() {
     initWindow();
@@ -20,7 +21,7 @@ void HelloTriangleApplication::run() {
 }
 
 void HelloTriangleApplication::initVulkan() {
-    assert(mVulkanInstance == nullptr && "This application has already been initialized");
+    assert(mInstance == nullptr && "This application has already been initialized");
     createVulkanInstance();
     createVulkanSurface();
     pickPhysicalDevice();
@@ -28,6 +29,8 @@ void HelloTriangleApplication::initVulkan() {
     createSwapChain();
     createImageViews();
     createGraphicsPipeline();
+    createCommandPool();
+    createCommandBuffer();
 }
 
 void HelloTriangleApplication::createVulkanInstance() {
@@ -45,7 +48,7 @@ void HelloTriangleApplication::createVulkanInstance() {
     uint32_t sdlExtensionCount;
     const auto sdlExtensions { SDL_Vulkan_GetInstanceExtensions(&sdlExtensionCount) };
     // check that all extensions needed by SDL are supported
-    const auto supportedExtensions { mVulkanContext.enumerateInstanceExtensionProperties() };
+    const auto supportedExtensions { mContext.enumerateInstanceExtensionProperties() };
     std::cout << "Required SDL Vulkan extensions:";
     for(uint32_t i { 0 }; i < sdlExtensionCount; ++i) {
         std::cout << "\t" << sdlExtensions[i];
@@ -71,7 +74,7 @@ void HelloTriangleApplication::createVulkanInstance() {
         "VK_LAYER_KHRONOS_validation",
     };
 #endif
-    const auto supportedLayers { mVulkanContext.enumerateInstanceLayerProperties() };
+    const auto supportedLayers { mContext.enumerateInstanceLayerProperties() };
     std::cout << "Required Vulkan validation layers:";
     for(const auto& layer: requiredValidation) {
         std::cout << "\t" << layer;
@@ -96,29 +99,29 @@ void HelloTriangleApplication::createVulkanInstance() {
         sdlExtensions
     };
 
-    mVulkanInstance = vk::raii::Instance(mVulkanContext, createInfo);
+    mInstance = vk::raii::Instance(mContext, createInfo);
 }
 
 void HelloTriangleApplication::createVulkanSurface() {
     // SDL's Vulkan surface creation doesn't understand vk::raii, so we use
     // the C interface here.
     VkSurfaceKHR _surface;
-    SDL_Vulkan_CreateSurface(mpSDLWindow, *mVulkanInstance, nullptr, &_surface);
+    SDL_Vulkan_CreateSurface(mpSDLWindow, *mInstance, nullptr, &_surface);
 
-    mVulkanSurface = vk::raii::SurfaceKHR(mVulkanInstance, _surface);
+    mSurface = vk::raii::SurfaceKHR(mInstance, _surface);
 }
 
 void HelloTriangleApplication::createSwapChain() {
     // Get supported swap chain configuration taking into account device capabilities
     // and the Vulkan surface we've been provided.
     const auto surfaceCapabilities {
-        mVulkanDevicePhysical.getSurfaceCapabilitiesKHR(*mVulkanSurface)
+        mDevicePhysical.getSurfaceCapabilitiesKHR(*mSurface)
     };
     const auto availableFormats {
-        mVulkanDevicePhysical.getSurfaceFormatsKHR(*mVulkanSurface)
+        mDevicePhysical.getSurfaceFormatsKHR(*mSurface)
     };
     const auto availablePresentModes {
-        mVulkanDevicePhysical.getSurfacePresentModesKHR(*mVulkanSurface)
+        mDevicePhysical.getSurfacePresentModesKHR(*mSurface)
     };
     const uint32_t minImageCount {
         ChooseSwapMinImageCount(surfaceCapabilities)
@@ -131,7 +134,7 @@ void HelloTriangleApplication::createSwapChain() {
 
     // Configure swap chain construction parameter struct
     vk::SwapchainCreateInfoKHR swapChainCreateInfo { };
-    swapChainCreateInfo.surface = *mVulkanSurface;
+    swapChainCreateInfo.surface = *mSurface;
     swapChainCreateInfo.minImageCount = minImageCount;
     swapChainCreateInfo.imageFormat = mSwapChainSurfaceFormat.format;
     swapChainCreateInfo.imageColorSpace = mSwapChainSurfaceFormat.colorSpace;
@@ -157,7 +160,7 @@ void HelloTriangleApplication::createSwapChain() {
     swapChainCreateInfo.oldSwapchain = nullptr;
 
     // actually create and store reference to the swap chain and its images
-    mSwapChain = vk::raii::SwapchainKHR{ mVulkanDeviceLogical, swapChainCreateInfo };
+    mSwapChain = vk::raii::SwapchainKHR{ mDeviceLogical, swapChainCreateInfo };
     mSwapChainImages = mSwapChain.getImages();
 }
 
@@ -176,7 +179,7 @@ void HelloTriangleApplication::createImageViews() {
 
     for(const auto& image: mSwapChainImages) {
         imageViewCreateInfo.image = image;
-        mSwapChainImageViews.emplace_back(mVulkanDeviceLogical, imageViewCreateInfo);
+        mSwapChainImageViews.emplace_back(mDeviceLogical, imageViewCreateInfo);
     }
 }
 
@@ -269,7 +272,7 @@ void HelloTriangleApplication::createGraphicsPipeline()  {
     pipelineLayoutInfo.setLayoutCount = 0;
     pipelineLayoutInfo.pushConstantRangeCount = 0;
     mPipelineLayout = vk::raii::PipelineLayout{
-        mVulkanDeviceLogical, pipelineLayoutInfo
+        mDeviceLogical, pipelineLayoutInfo
     };
 
     // specify the attachment formats used during (dynamic) rendering
@@ -303,18 +306,162 @@ void HelloTriangleApplication::createGraphicsPipeline()  {
 
     // finally create our triangle rendering graphics pipeline
     mGraphicsPipeline = vk::raii::Pipeline {
-        mVulkanDeviceLogical,
+        mDeviceLogical,
         nullptr, // pipeline cache object, can be reused across multiple calls
                  // to vk::raii::Pipeline constructors
         pipelineCreateInfoChain.get<vk::GraphicsPipelineCreateInfo>()
     };
 }
 
+void HelloTriangleApplication::createCommandPool() {
+    assert(
+        mDevicePhysicalGraphicsQueueIndex != (~0u)
+        && "Queue supporting required graphics features not found on selected GPU"
+    );
+
+    // specify that we want a graphics queue capable of resetting and rerecording
+    // over command buffers every frame
+    vk::CommandPoolCreateInfo poolInfo {};
+    poolInfo.flags = vk::CommandPoolCreateFlagBits::eResetCommandBuffer;
+    poolInfo.queueFamilyIndex = mDevicePhysicalGraphicsQueueIndex;
+
+    mCommandPool = vk::raii::CommandPool { mDeviceLogical, poolInfo };
+}
+
+void HelloTriangleApplication::createCommandBuffer() {
+    // indicate that we want to allocate just one graphics command buffer
+    // directly submitted by the application to the queue
+    vk::CommandBufferAllocateInfo allocInfo {};
+    allocInfo.commandPool = mCommandPool;
+    allocInfo.level = vk::CommandBufferLevel::ePrimary;
+    allocInfo.commandBufferCount = 1;
+
+    mCommandBuffer = std::move(
+        vk::raii::CommandBuffers { mDeviceLogical, allocInfo }.front()
+    );
+}
+
+void HelloTriangleApplication::recordCommandBuffer(uint32_t imageIndex)  {
+    // start recording commands
+    mCommandBuffer.begin({});
+
+    // tell vulkan what kind of image we'll want to allocate for this
+    // rendering pass
+    recordImageLayoutTransition(
+        imageIndex,
+        vk::ImageLayout::eUndefined,
+        vk::ImageLayout::eColorAttachmentOptimal,
+        {},
+        vk::AccessFlagBits2::eColorAttachmentWrite,
+        vk::PipelineStageFlagBits2::eColorAttachmentOutput,
+        vk::PipelineStageFlagBits2::eColorAttachmentOutput
+    );
+
+    // set up the color attachment
+    const vk::ClearValue clearColor { vk::ClearColorValue{
+        0.f, 0.f, 0.f, 1.f
+    } };
+    vk::RenderingAttachmentInfo attachmentInfo {};
+    // which image view will be rendered to
+    attachmentInfo.imageView = mSwapChainImageViews[imageIndex];
+    // the layout the attachment is expected to be in
+    attachmentInfo.imageLayout = vk::ImageLayout::eColorAttachmentOptimal;
+    // clear the image before rendering
+    attachmentInfo.loadOp = vk::AttachmentLoadOp::eClear;
+    // push new values to image after rendering
+    attachmentInfo.storeOp = vk::AttachmentStoreOp::eStore;
+    // the color used to clear the image
+    attachmentInfo.clearValue = clearColor;
+
+    // define  rendering info, such as size of the render area
+    vk::RenderingInfo renderingInfo {};
+    renderingInfo.renderArea = vk::Rect2D {
+        {0, 0}, // offset
+        mSwapChainExtent // extent
+    };
+    renderingInfo.layerCount = 1;
+    renderingInfo.colorAttachmentCount = 1;
+    renderingInfo.pColorAttachments = &attachmentInfo;
+
+    // *actually* do rendering
+    mCommandBuffer.beginRendering(renderingInfo);
+    mCommandBuffer.bindPipeline(
+        vk::PipelineBindPoint::eGraphics,
+        *mGraphicsPipeline
+    );
+    mCommandBuffer.setViewport(0, vk::Viewport(
+        0.f,                                         // start x
+        0.f,                                         // start y
+        static_cast<float>(mSwapChainExtent.width),  // width
+        static_cast<float>(mSwapChainExtent.height), // height
+        0.f,                                         // min depth
+        1.f                                          // max depth
+    ));
+    mCommandBuffer.setScissor(0, vk::Rect2D(
+        vk::Offset2D(0, 0),
+        mSwapChainExtent
+    ));
+    mCommandBuffer.draw(
+        3, // no. of vertices
+        1, // no. of instances
+        0, // offset of first vertex
+        0  // offset of first instance
+    );
+    mCommandBuffer.endRendering();
+
+    // optimize image layout for presentation to the screen
+    recordImageLayoutTransition(
+        imageIndex,
+        vk::ImageLayout::eColorAttachmentOptimal, // src layout
+        vk::ImageLayout::ePresentSrcKHR, // dst layout
+        vk::AccessFlagBits2::eColorAttachmentWrite,
+        {},
+        vk::PipelineStageFlagBits2::eColorAttachmentOutput,
+        vk::PipelineStageFlagBits2::eBottomOfPipe
+    );
+
+    // end recording of GPU commands to buffer
+    mCommandBuffer.end();
+}
+
+void HelloTriangleApplication::recordImageLayoutTransition(
+    uint32_t imageIndex,
+    vk::ImageLayout oldLayout,
+    vk::ImageLayout newLayout,
+    vk::AccessFlags2 srcAccessMask,
+    vk::AccessFlags2 dstAccessMask,
+    vk::PipelineStageFlags2 srcStageMask,
+    vk::PipelineStageFlags2 dstStageMask
+) {
+    vk::ImageMemoryBarrier2 barrier {};
+    barrier.srcStageMask = srcStageMask;
+    barrier.srcAccessMask = srcAccessMask;
+    barrier.dstStageMask = dstStageMask;
+    barrier.dstAccessMask = dstAccessMask;
+    barrier.oldLayout = oldLayout;
+    barrier.newLayout = newLayout;
+    barrier.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+    barrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+    barrier.image = mSwapChainImages[imageIndex];
+    barrier.subresourceRange.aspectMask = vk::ImageAspectFlagBits::eColor;
+    barrier.subresourceRange.baseMipLevel = 0;
+    barrier.subresourceRange.levelCount = 1;
+    barrier.subresourceRange.baseArrayLayer = 0;
+    barrier.subresourceRange.layerCount = 1;
+
+    vk::DependencyInfo dependencyInfo {};
+    dependencyInfo.dependencyFlags = {};
+    dependencyInfo.imageMemoryBarrierCount = 1;
+    dependencyInfo.pImageMemoryBarriers = &barrier;
+
+    mCommandBuffer.pipelineBarrier2(dependencyInfo);
+}
+
 void HelloTriangleApplication::pickPhysicalDevice() {
     const std::vector<const char*> requiredDeviceExtensions {
         vk::KHRSwapchainExtensionName, // ability to present images to the screen
     };
-    const auto physicalDevices { mVulkanInstance.enumeratePhysicalDevices() };
+    const auto physicalDevices { mInstance.enumeratePhysicalDevices() };
     if(physicalDevices.empty()) {
         throw std::runtime_error("failed to find GPUs with Vulkan support!");
     }
@@ -397,12 +544,12 @@ void HelloTriangleApplication::pickPhysicalDevice() {
     std::cout << "Device "
         << candidates.rbegin()->second.getProperties().deviceName
         << " chosen.\n";
-    mVulkanDevicePhysical = candidates.rbegin()->second;
+    mDevicePhysical = candidates.rbegin()->second;
 }
 
 void HelloTriangleApplication::createLogicalDevice() {
     const std::vector<vk::QueueFamilyProperties> queueFamilyProperties {
-        mVulkanDevicePhysical.getQueueFamilyProperties()
+        mDevicePhysical.getQueueFamilyProperties()
     };
 
     // specify that we want to create a graphics command queue
@@ -413,25 +560,29 @@ void HelloTriangleApplication::createLogicalDevice() {
             !!(queue.queueFlags & vk::QueueFlagBits::eGraphics)
         };
         const bool supportsPresent { static_cast<bool>(
-            mVulkanDevicePhysical.getSurfaceSupportKHR(i, *mVulkanSurface)
+            mDevicePhysical.getSurfaceSupportKHR(i, *mSurface)
         ) };
         if(supportsGraphics && supportsPresent) {
             potentialGraphicsQueueIndex = i;
             break;
         }
     }
+
+    // guard: We actually found a graphics queue that supports all the features we
+    // need
     if(potentialGraphicsQueueIndex == ~0) {
         throw std::runtime_error(
             "Could not find a queue for graphics and present -> terminating"
         );
     }
-    const auto graphicsQueueIndex { potentialGraphicsQueueIndex };
+
+    mDevicePhysicalGraphicsQueueIndex = potentialGraphicsQueueIndex;
     const std::array<float, 1> queuePriorities {
         1.f,
     };
     const vk::DeviceQueueCreateInfo deviceQueueCreateInfo {
         {}, // flags
-        graphicsQueueIndex, // queue index
+        mDevicePhysicalGraphicsQueueIndex, // queue index
         1,
         queuePriorities.data()
     };
@@ -478,11 +629,11 @@ void HelloTriangleApplication::createLogicalDevice() {
         featureChain.get<vk::PhysicalDeviceFeatures2>(),
     };
 
-    mVulkanDeviceLogical = vk::raii::Device{ mVulkanDevicePhysical, deviceCreateInfo };
+    mDeviceLogical = vk::raii::Device{ mDevicePhysical, deviceCreateInfo };
 
-    mVulkanGraphicsQueue = vk::raii::Queue{
-        mVulkanDeviceLogical,
-        graphicsQueueIndex,
+    mGraphicsQueue = vk::raii::Queue {
+        mDeviceLogical,
+        mDevicePhysicalGraphicsQueueIndex,
         0, // The index of the only queue we've created for our logical device
     };
 }
@@ -601,5 +752,5 @@ vk::raii::ShaderModule HelloTriangleApplication::createShaderModule(const std::v
     // uint32_t alignment requirements, which makes this safe
     createInfo.pCode = reinterpret_cast<const uint32_t*>(code.data());
 
-    return vk::raii::ShaderModule{ mVulkanDeviceLogical, createInfo};
+    return vk::raii::ShaderModule{ mDeviceLogical, createInfo};
 }
