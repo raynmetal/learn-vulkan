@@ -52,6 +52,11 @@ VertexOutput vertMain(uint vid: SV_VertexID) {
     return output;
 }
 
+/**
+ * @brief Basic fragment shader that outputs the interpolated color it's
+ * given.
+ *
+ */
 [shader("fragment")]
 float4 fragMain(VertexOutput inVert): SV_Target {
     return float4(inVert.color, 1.0);
