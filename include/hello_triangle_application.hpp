@@ -96,6 +96,20 @@ private:
     void cleanup();
 
     /**
+     * @brief Perform rendering commands as necessary per our rendering pipeline.
+     *
+     * Drawing a frame is comprised of the following steps:
+     *
+     * 1. Wait for the end of the previous frame.
+     * 2. Acquire an image from the swap chain.
+     * 3. Record a command buffer which draws the scene onto the image.
+     * 4. Submit the recorded command buffer.
+     * 5. Present the swap chain image.
+     *
+     */
+    void drawFrame();
+
+    /**
      * @brief As part of initVulkan, creates a Vulkan "instance," analogous to OpenGL
      * state context.
      *
@@ -194,6 +208,13 @@ private:
         vk::PipelineStageFlags2 srcStageMask,
         vk::PipelineStageFlags2 dstStageMask
     );
+
+    /**
+     * @brief Creates semaphores and fences used to sync GPU-GPU and GPU-CPU
+     * tasks.
+     *
+     */
+    void createSyncObjects();
 
     /**
      * @brief A pointer to some kind of state struct, with wrappers over C-like Vulkan
@@ -313,6 +334,26 @@ private:
      *
      */
     vk::raii::CommandBuffer mCommandBuffer { nullptr };
+
+    /**
+     * @brief Semaphore signaled when presentation command has been executed.
+     *
+     */
+    vk::raii::Semaphore mSemaphorePresentComplete { nullptr };
+
+    /**
+     * @brief Semaphore signaled when rendering has been completed (before
+     * presentation).
+     *
+     */
+    vk::raii::Semaphore mSemaphoreRenderFinish { nullptr };
+
+    /**
+     * @brief Fence to allow host CPU to be suspended until GPU operations
+     * are completed.
+     *
+     */
+    vk::raii::Fence mFenceDrawComplete { nullptr };
 };
 
 #endif

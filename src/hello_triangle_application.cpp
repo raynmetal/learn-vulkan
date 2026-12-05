@@ -31,6 +31,7 @@ void HelloTriangleApplication::initVulkan() {
     createGraphicsPipeline();
     createCommandPool();
     createCommandBuffer();
+    createSyncObjects();
 }
 
 void HelloTriangleApplication::createVulkanInstance() {
@@ -341,6 +342,19 @@ void HelloTriangleApplication::createCommandBuffer() {
     );
 }
 
+void HelloTriangleApplication::createSyncObjects() {
+    mSemaphorePresentComplete = vk::raii::Semaphore {
+        mDeviceLogical, vk::SemaphoreCreateInfo {}
+    };
+    mSemaphoreRenderFinish = vk::raii::Semaphore {
+        mDeviceLogical, vk::SemaphoreCreateInfo{}
+    };
+    mFenceDrawComplete = vk::raii::Fence {
+        mDeviceLogical,
+        vk::FenceCreateInfo { vk::FenceCreateFlagBits::eSignaled }
+    };
+}
+
 void HelloTriangleApplication::recordCommandBuffer(uint32_t imageIndex)  {
     // start recording commands
     mCommandBuffer.begin({});
@@ -601,20 +615,24 @@ void HelloTriangleApplication::createLogicalDevice() {
         {},
         vk::PhysicalDeviceVulkan11Features {
             {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {},
-            true, {}
+            true, // shader draw parameters
+            {}
         },
         vk::PhysicalDeviceVulkan13Features {
-            {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {},
-            true, {}, {}, {}
+            {}, {}, {}, {}, {}, {}, {}, {}, {},
+            true, // synchronization 2
+            {}, {},
+            true, // dynamic rendering
+            {}, {}, {}
         },
         vk::PhysicalDeviceExtendedDynamicStateFeaturesEXT {
-            true
+            true // extended dynamic state
         },
     };
 
     // specify which hardware extensions that we'd like our device to use
     std::vector<const char*> requiredDeviceExtensions {
-        vk::KHRSwapchainExtensionName
+        vk::KHRSwapchainExtensionName,
     };
 
     vk::DeviceCreateInfo deviceCreateInfo {
@@ -648,7 +666,27 @@ void HelloTriangleApplication::initWindow() {
     );
 }
 
-void HelloTriangleApplication::mainLoop() {}
+void HelloTriangleApplication::mainLoop() {
+    bool shouldExit { false };
+    while(true) {
+        // check if we need to exit, then exit if necessary
+        SDL_Event event {};
+        while(SDL_PollEvent(&event)) {
+            switch(event.type) {
+                case SDL_EVENT_QUIT:
+                    shouldExit = true;
+                    break;
+                default:
+                    break;
+            }
+        }
+        if(shouldExit) {
+            break;
+        }
+
+        drawFrame();
+    }
+}
 
 void HelloTriangleApplication::cleanup() {
     // swap chain destructor causes seg fault (I think) because it's called after
@@ -658,6 +696,67 @@ void HelloTriangleApplication::cleanup() {
 
     SDL_DestroyWindow(mpSDLWindow);
     SDL_Quit();
+}
+
+void HelloTriangleApplication::drawFrame() {
+    // await the signaling of the fence, indicating that the command
+    // commands from the last batch of work have been processed, and
+    // the buffer can be safely overwritten.
+    const auto fenceResult {
+        mDeviceLogical.waitForFences(*mFenceDrawComplete, vk::True, UINT64_MAX)
+    };
+    if(fenceResult != vk::Result::eSuccess) {
+        throw std::runtime_error("Failed to wait for fence!");
+    }
+
+    // reset fence to unsignaled, indicating that it is unsafe for any
+    // thread to write to the command buffer for the time being.
+    mDeviceLogical.resetFences(*mFenceDrawComplete);
+
+    // acquire the next target image in the swap chain, then record our
+    // rendering commands
+    auto [result, imageIndex] = mSwapChain.acquireNextImage(
+        UINT64_MAX, *mSemaphorePresentComplete, nullptr
+    );
+    recordCommandBuffer(imageIndex);
+
+    // customize queue synchronization and submission.
+    mGraphicsQueue.waitIdle(); // NOTE: for simplicity, wait for queue to be idle before
+                               // submitting
+    const vk::PipelineStageFlags waitDestinationStageMask {
+        vk::PipelineStageFlagBits::eColorAttachmentOutput
+    };
+    vk::SubmitInfo submitInfo {};
+    submitInfo.waitSemaphoreCount = 1;
+    submitInfo.pWaitSemaphores = &*mSemaphorePresentComplete; // Get wrapped resource
+                                                              // reference, and then
+                                                              // its address.
+    submitInfo.pWaitDstStageMask = &waitDestinationStageMask; // Wait for writing
+                                                              // colors to the image
+                                                              // until last round
+                                                              // is complete.
+    submitInfo.commandBufferCount = 1;
+    submitInfo.pCommandBuffers = &*mCommandBuffer; // Get wrapped resource, then
+                                                   // its address
+    submitInfo.signalSemaphoreCount = 1;
+    submitInfo.pSignalSemaphores = &*mSemaphoreRenderFinish;
+
+    // push work to the GPU, signaling the DrawComplete fence once the command
+    // buffer becomes available again.
+    mGraphicsQueue.submit(submitInfo, *mFenceDrawComplete);
+
+    // set up presentation configuration, controlling how the image eventually
+    // shows up on screen
+    vk::PresentInfoKHR presentInfoKHR {};
+    presentInfoKHR.waitSemaphoreCount = 1;
+    presentInfoKHR.pWaitSemaphores = &*mSemaphoreRenderFinish; // wait for this semaphore
+                                                               // before attempting to
+                                                               // present
+    presentInfoKHR.swapchainCount = 1;
+    presentInfoKHR.pSwapchains = &*mSwapChain;
+    presentInfoKHR.pImageIndices = &imageIndex;
+
+    const auto presentationSucceeded { mGraphicsQueue.presentKHR(presentInfoKHR) };
 }
 
 vk::SurfaceFormatKHR HelloTriangleApplication::ChooseSwapSurfaceFormat(
@@ -754,3 +853,4 @@ vk::raii::ShaderModule HelloTriangleApplication::createShaderModule(const std::v
 
     return vk::raii::ShaderModule{ mDeviceLogical, createInfo};
 }
+
