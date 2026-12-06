@@ -4,6 +4,12 @@
 #include <SDL3/SDL.h>
 #include <vulkan/vulkan_raii.hpp>
 
+/**
+ * @brief The number of frames that can be processed concurrently.
+ *
+ */
+constexpr int kMaxFramesInFlight { 2 };
+
 class HelloTriangleApplication {
 public:
 
@@ -168,7 +174,7 @@ private:
      * to send to the GPU.
      *
      */
-    void createCommandBuffer();
+    void createCommandBuffers();
 
     /**
      * @brief Creates a simple wrapper around shader bytecode, to be held onto until
@@ -191,6 +197,8 @@ private:
      * @brief Push command to the command buffer to transition image layout before
      * and after rendering, per specified parameters.
      *
+     * @param commandBuffer The command buffer onto which the layout transition is
+     * to be recorded.
      * @param imageIndex The swap chain image being transitioned
      * @param oldLayout The expected layout of the attachment, before we start rendering
      * @param newLayout The layout to be transitioned to, optimized for some purpose
@@ -200,6 +208,7 @@ private:
      * @param dstStageMask  TODO: research
      */
     void recordImageLayoutTransition(
+        vk::raii::CommandBuffer& commandBuffer,
         uint32_t imageIndex,
         vk::ImageLayout oldLayout,
         vk::ImageLayout newLayout,
@@ -330,30 +339,36 @@ private:
     vk::raii::CommandPool mCommandPool { nullptr };
 
     /**
-     * @brief Command buffer on which we'll record our CPU-side GPU commands.
+     * @brief Command buffers on which we'll record our CPU-side GPU commands.
      *
      */
-    vk::raii::CommandBuffer mCommandBuffer { nullptr };
+    std::vector<vk::raii::CommandBuffer> mCommandBuffers {};
 
     /**
-     * @brief Semaphore signaled when presentation command has been executed.
+     * @brief Semaphores signaled when presentation command has been executed.
      *
      */
-    vk::raii::Semaphore mSemaphorePresentComplete { nullptr };
+    std::vector<vk::raii::Semaphore> mSemaphoresPresentComplete {};
 
     /**
      * @brief Semaphore signaled when rendering has been completed (before
      * presentation).
      *
      */
-    vk::raii::Semaphore mSemaphoreRenderFinish { nullptr };
+    std::vector<vk::raii::Semaphore> mSemaphoresRenderFinish {};
 
     /**
-     * @brief Fence to allow host CPU to be suspended until GPU operations
-     * are completed.
+     * @brief Fences to allow host CPU to be suspended until GPU operations
+     * for a single frame are completed.
      *
      */
-    vk::raii::Fence mFenceDrawComplete { nullptr };
+    std::vector<vk::raii::Fence> mFencesFrameInFlight {};
+
+    /**
+     * @brief Index of the frame whose commands should be queued.
+     *
+     */
+    uint32_t mCurrentFrameIndex { 0 };
 };
 
 #endif

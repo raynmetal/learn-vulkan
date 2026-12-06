@@ -30,7 +30,7 @@ void HelloTriangleApplication::initVulkan() {
     createImageViews();
     createGraphicsPipeline();
     createCommandPool();
-    createCommandBuffer();
+    createCommandBuffers();
     createSyncObjects();
 }
 
@@ -329,39 +329,54 @@ void HelloTriangleApplication::createCommandPool() {
     mCommandPool = vk::raii::CommandPool { mDeviceLogical, poolInfo };
 }
 
-void HelloTriangleApplication::createCommandBuffer() {
-    // indicate that we want to allocate just one graphics command buffer
+void HelloTriangleApplication::createCommandBuffers() {
+    // indicate that we want to allocate a couple of graphics command buffers
     // directly submitted by the application to the queue
     vk::CommandBufferAllocateInfo allocInfo {};
     allocInfo.commandPool = mCommandPool;
     allocInfo.level = vk::CommandBufferLevel::ePrimary;
-    allocInfo.commandBufferCount = 1;
+    allocInfo.commandBufferCount = kMaxFramesInFlight;
 
-    mCommandBuffer = std::move(
-        vk::raii::CommandBuffers { mDeviceLogical, allocInfo }.front()
-    );
+    mCommandBuffers = vk::raii::CommandBuffers { mDeviceLogical, allocInfo };
 }
 
 void HelloTriangleApplication::createSyncObjects() {
-    mSemaphorePresentComplete = vk::raii::Semaphore {
-        mDeviceLogical, vk::SemaphoreCreateInfo {}
-    };
-    mSemaphoreRenderFinish = vk::raii::Semaphore {
-        mDeviceLogical, vk::SemaphoreCreateInfo{}
-    };
-    mFenceDrawComplete = vk::raii::Fence {
-        mDeviceLogical,
-        vk::FenceCreateInfo { vk::FenceCreateFlagBits::eSignaled }
-    };
+    assert(
+        mSemaphoresPresentComplete.empty()
+        && mSemaphoresRenderFinish.empty()
+        && mFencesFrameInFlight.empty()
+        && "Frame synchronization primitives have already been allocated"
+    );
+
+    // we need as many frame sync primitives as we have command buffers
+    for(std::size_t i { 0 }; i < kMaxFramesInFlight; ++i) {
+        mSemaphoresPresentComplete.push_back({
+            mDeviceLogical, vk::SemaphoreCreateInfo {}
+        });
+        mFencesFrameInFlight.push_back({
+            mDeviceLogical,
+            vk::FenceCreateInfo { vk::FenceCreateFlagBits::eSignaled }
+        });
+    }
+
+    // we need a semaphore to inform us when presentation swap has been finished
+    // for each image in the swap chain
+    for(std::size_t i { 0 }; i < mSwapChainImages.size(); ++i) {
+        mSemaphoresRenderFinish.push_back({
+            mDeviceLogical, vk::SemaphoreCreateInfo{}
+        });
+    }
 }
 
 void HelloTriangleApplication::recordCommandBuffer(uint32_t imageIndex)  {
+    auto& commandBuffer { mCommandBuffers[mCurrentFrameIndex] };
     // start recording commands
-    mCommandBuffer.begin({});
+    commandBuffer.begin({});
 
     // tell vulkan what kind of image we'll want to allocate for this
     // rendering pass
     recordImageLayoutTransition(
+        commandBuffer,
         imageIndex,
         vk::ImageLayout::eUndefined,
         vk::ImageLayout::eColorAttachmentOptimal,
@@ -398,12 +413,12 @@ void HelloTriangleApplication::recordCommandBuffer(uint32_t imageIndex)  {
     renderingInfo.pColorAttachments = &attachmentInfo;
 
     // *actually* do rendering
-    mCommandBuffer.beginRendering(renderingInfo);
-    mCommandBuffer.bindPipeline(
+    commandBuffer.beginRendering(renderingInfo);
+    commandBuffer.bindPipeline(
         vk::PipelineBindPoint::eGraphics,
         *mGraphicsPipeline
     );
-    mCommandBuffer.setViewport(0, vk::Viewport(
+    commandBuffer.setViewport(0, vk::Viewport(
         0.f,                                         // start x
         0.f,                                         // start y
         static_cast<float>(mSwapChainExtent.width),  // width
@@ -411,20 +426,21 @@ void HelloTriangleApplication::recordCommandBuffer(uint32_t imageIndex)  {
         0.f,                                         // min depth
         1.f                                          // max depth
     ));
-    mCommandBuffer.setScissor(0, vk::Rect2D(
+    commandBuffer.setScissor(0, vk::Rect2D(
         vk::Offset2D(0, 0),
         mSwapChainExtent
     ));
-    mCommandBuffer.draw(
+    commandBuffer.draw(
         3, // no. of vertices
         1, // no. of instances
         0, // offset of first vertex
         0  // offset of first instance
     );
-    mCommandBuffer.endRendering();
+    commandBuffer.endRendering();
 
     // optimize image layout for presentation to the screen
     recordImageLayoutTransition(
+        commandBuffer,
         imageIndex,
         vk::ImageLayout::eColorAttachmentOptimal, // src layout
         vk::ImageLayout::ePresentSrcKHR, // dst layout
@@ -435,10 +451,11 @@ void HelloTriangleApplication::recordCommandBuffer(uint32_t imageIndex)  {
     );
 
     // end recording of GPU commands to buffer
-    mCommandBuffer.end();
+    commandBuffer.end();
 }
 
 void HelloTriangleApplication::recordImageLayoutTransition(
+    vk::raii::CommandBuffer& commandBuffer,
     uint32_t imageIndex,
     vk::ImageLayout oldLayout,
     vk::ImageLayout newLayout,
@@ -468,7 +485,7 @@ void HelloTriangleApplication::recordImageLayoutTransition(
     dependencyInfo.imageMemoryBarrierCount = 1;
     dependencyInfo.pImageMemoryBarriers = &barrier;
 
-    mCommandBuffer.pipelineBarrier2(dependencyInfo);
+    commandBuffer.pipelineBarrier2(dependencyInfo);
 }
 
 void HelloTriangleApplication::pickPhysicalDevice() {
@@ -705,61 +722,69 @@ void HelloTriangleApplication::drawFrame() {
     // await the signaling of the fence, indicating that the command
     // commands from the last batch of work have been processed, and
     // the buffer can be safely overwritten.
-    const auto fenceResult {
-        mDeviceLogical.waitForFences(*mFenceDrawComplete, vk::True, UINT64_MAX)
-    };
+    const auto fenceResult { mDeviceLogical.waitForFences(
+        *mFencesFrameInFlight[mCurrentFrameIndex],
+        vk::True,
+        UINT64_MAX
+    ) };
     if(fenceResult != vk::Result::eSuccess) {
         throw std::runtime_error("Failed to wait for fence!");
     }
 
     // reset fence to unsignaled, indicating that it is unsafe for any
     // thread to write to the command buffer for the time being.
-    mDeviceLogical.resetFences(*mFenceDrawComplete);
+    mDeviceLogical.resetFences(*mFencesFrameInFlight[mCurrentFrameIndex]);
 
     // acquire the next target image in the swap chain, then record our
-    // rendering commands
+    // rendering commands.
     auto [result, imageIndex] = mSwapChain.acquireNextImage(
-        UINT64_MAX, *mSemaphorePresentComplete, nullptr
+        UINT64_MAX,
+        *mSemaphoresPresentComplete[mCurrentFrameIndex],
+        nullptr
     );
+    mCommandBuffers[mCurrentFrameIndex].reset();
     recordCommandBuffer(imageIndex);
 
     // customize queue synchronization and submission.
-    mGraphicsQueue.waitIdle(); // NOTE: for simplicity, wait for queue to be idle before
-                               // submitting
     const vk::PipelineStageFlags waitDestinationStageMask {
         vk::PipelineStageFlagBits::eColorAttachmentOutput
     };
     vk::SubmitInfo submitInfo {};
     submitInfo.waitSemaphoreCount = 1;
-    submitInfo.pWaitSemaphores = &*mSemaphorePresentComplete; // Get wrapped resource
-                                                              // reference, and then
-                                                              // its address.
-    submitInfo.pWaitDstStageMask = &waitDestinationStageMask; // Wait for writing
-                                                              // colors to the image
-                                                              // until last round
-                                                              // is complete.
+    // Get wrapped resource reference, then its address
+    submitInfo.pWaitSemaphores = &*mSemaphoresPresentComplete[mCurrentFrameIndex];
+    // Wait for writing colors to the image until last round is complete
+    submitInfo.pWaitDstStageMask = &waitDestinationStageMask;
     submitInfo.commandBufferCount = 1;
-    submitInfo.pCommandBuffers = &*mCommandBuffer; // Get wrapped resource, then
-                                                   // its address
+    // Get wrapped resource reference, then its address
+    submitInfo.pCommandBuffers = &*mCommandBuffers[mCurrentFrameIndex];
     submitInfo.signalSemaphoreCount = 1;
-    submitInfo.pSignalSemaphores = &*mSemaphoreRenderFinish;
+    submitInfo.pSignalSemaphores = &*mSemaphoresRenderFinish[imageIndex];
 
     // push work to the GPU, signaling the DrawComplete fence once the command
     // buffer becomes available again.
-    mGraphicsQueue.submit(submitInfo, *mFenceDrawComplete);
+    mGraphicsQueue.submit(submitInfo, *mFencesFrameInFlight[mCurrentFrameIndex]);
 
     // set up presentation configuration, controlling how the image eventually
     // shows up on screen
     vk::PresentInfoKHR presentInfoKHR {};
     presentInfoKHR.waitSemaphoreCount = 1;
-    presentInfoKHR.pWaitSemaphores = &*mSemaphoreRenderFinish; // wait for this semaphore
-                                                               // before attempting to
-                                                               // present
+    // wait for this semaphore before attempting to present
+    presentInfoKHR.pWaitSemaphores = &*mSemaphoresRenderFinish[imageIndex];
     presentInfoKHR.swapchainCount = 1;
     presentInfoKHR.pSwapchains = &*mSwapChain;
     presentInfoKHR.pImageIndices = &imageIndex;
 
     const auto presentationSucceeded { mGraphicsQueue.presentKHR(presentInfoKHR) };
+    switch(presentationSucceeded) {
+        case vk::Result::eSuccess:
+            break;
+        default:
+            std::cerr << "Unexpected error during presentation occurred.\n";
+            break;
+    }
+
+    mCurrentFrameIndex = (1 + mCurrentFrameIndex) % kMaxFramesInFlight;
 }
 
 vk::SurfaceFormatKHR HelloTriangleApplication::ChooseSwapSurfaceFormat(
