@@ -10,7 +10,7 @@
  */
 constexpr int kMaxFramesInFlight { 2 };
 
-class HelloTriangleApplication {
+class VulkanDemoApp {
 public:
 
     /**

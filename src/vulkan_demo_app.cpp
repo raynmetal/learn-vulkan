@@ -11,17 +11,17 @@
 #define VULKAN_HPP_HANDLE_ERROR_OUT_OF_DATE_AS_SUCCESS
 #include <vulkan/vulkan_raii.hpp>
 
-#include "hello_triangle_application.hpp"
+#include "vulkan_demo_app.hpp"
 #include "vulkan/vulkan.hpp"
 
-void HelloTriangleApplication::run() {
+void VulkanDemoApp::run() {
     initWindow();
     initVulkan();
     mainLoop();
     cleanup();
 }
 
-void HelloTriangleApplication::initVulkan() {
+void VulkanDemoApp::initVulkan() {
     assert(mInstance == nullptr && "This application has already been initialized");
     createVulkanInstance();
     createVulkanSurface();
@@ -35,7 +35,7 @@ void HelloTriangleApplication::initVulkan() {
     createSyncObjects();
 }
 
-void HelloTriangleApplication::createVulkanInstance() {
+void VulkanDemoApp::createVulkanInstance() {
     constexpr vk::ApplicationInfo appInfo {
         "Hello Triangle", // application name
         VK_MAKE_VERSION(1, 0, 0), // application version
@@ -104,7 +104,7 @@ void HelloTriangleApplication::createVulkanInstance() {
     mInstance = vk::raii::Instance(mContext, createInfo);
 }
 
-void HelloTriangleApplication::createVulkanSurface() {
+void VulkanDemoApp::createVulkanSurface() {
     // SDL's Vulkan surface creation doesn't understand vk::raii, so we use
     // the C interface here.
     VkSurfaceKHR _surface;
@@ -113,7 +113,7 @@ void HelloTriangleApplication::createVulkanSurface() {
     mSurface = vk::raii::SurfaceKHR(mInstance, _surface);
 }
 
-void HelloTriangleApplication::createSwapChain() {
+void VulkanDemoApp::createSwapChain() {
     // Get supported swap chain configuration taking into account device capabilities
     // and the Vulkan surface we've been provided.
     const auto surfaceCapabilities {
@@ -166,7 +166,7 @@ void HelloTriangleApplication::createSwapChain() {
     mSwapChainImages = mSwapChain.getImages();
 }
 
-void HelloTriangleApplication::recreateSwapChain() {
+void VulkanDemoApp::recreateSwapChain() {
     mDeviceLogical.waitIdle();
 
     cleanupSwapChain();
@@ -175,7 +175,7 @@ void HelloTriangleApplication::recreateSwapChain() {
     createImageViews();
 }
 
-void HelloTriangleApplication::createImageViews() {
+void VulkanDemoApp::createImageViews() {
     assert(mSwapChainImageViews.empty() && "Swap chain images have already been initialized");
     vk::ImageViewCreateInfo imageViewCreateInfo {};
     imageViewCreateInfo.viewType = vk::ImageViewType::e2D;
@@ -191,7 +191,7 @@ void HelloTriangleApplication::createImageViews() {
     }
 }
 
-void HelloTriangleApplication::createGraphicsPipeline()  {
+void VulkanDemoApp::createGraphicsPipeline()  {
     // create a wrapper over shader source code defined in spir-v, essentially
     // a library of shader functions and variables
     const vk::raii::ShaderModule shaderModule { createShaderModule(
@@ -321,7 +321,7 @@ void HelloTriangleApplication::createGraphicsPipeline()  {
     };
 }
 
-void HelloTriangleApplication::createCommandPool() {
+void VulkanDemoApp::createCommandPool() {
     assert(
         mDevicePhysicalGraphicsQueueIndex != (~0u)
         && "Queue supporting required graphics features not found on selected GPU"
@@ -336,7 +336,7 @@ void HelloTriangleApplication::createCommandPool() {
     mCommandPool = vk::raii::CommandPool { mDeviceLogical, poolInfo };
 }
 
-void HelloTriangleApplication::createCommandBuffers() {
+void VulkanDemoApp::createCommandBuffers() {
     // indicate that we want to allocate a couple of graphics command buffers
     // directly submitted by the application to the queue
     vk::CommandBufferAllocateInfo allocInfo {};
@@ -347,7 +347,7 @@ void HelloTriangleApplication::createCommandBuffers() {
     mCommandBuffers = vk::raii::CommandBuffers { mDeviceLogical, allocInfo };
 }
 
-void HelloTriangleApplication::createSyncObjects() {
+void VulkanDemoApp::createSyncObjects() {
     assert(
         mSemaphoresPresentComplete.empty()
         && mSemaphoresRenderFinish.empty()
@@ -375,7 +375,7 @@ void HelloTriangleApplication::createSyncObjects() {
     }
 }
 
-void HelloTriangleApplication::recordCommandBuffer(uint32_t imageIndex)  {
+void VulkanDemoApp::recordCommandBuffer(uint32_t imageIndex)  {
     auto& commandBuffer { mCommandBuffers[mCurrentFrameIndex] };
     // start recording commands
     commandBuffer.begin({});
@@ -461,7 +461,7 @@ void HelloTriangleApplication::recordCommandBuffer(uint32_t imageIndex)  {
     commandBuffer.end();
 }
 
-void HelloTriangleApplication::recordImageLayoutTransition(
+void VulkanDemoApp::recordImageLayoutTransition(
     vk::raii::CommandBuffer& commandBuffer,
     uint32_t imageIndex,
     vk::ImageLayout oldLayout,
@@ -495,7 +495,7 @@ void HelloTriangleApplication::recordImageLayoutTransition(
     commandBuffer.pipelineBarrier2(dependencyInfo);
 }
 
-void HelloTriangleApplication::pickPhysicalDevice() {
+void VulkanDemoApp::pickPhysicalDevice() {
     const std::vector<const char*> requiredDeviceExtensions {
         vk::KHRSwapchainExtensionName, // ability to present images to the screen
     };
@@ -585,7 +585,7 @@ void HelloTriangleApplication::pickPhysicalDevice() {
     mDevicePhysical = candidates.rbegin()->second;
 }
 
-void HelloTriangleApplication::createLogicalDevice() {
+void VulkanDemoApp::createLogicalDevice() {
     const std::vector<vk::QueueFamilyProperties> queueFamilyProperties {
         mDevicePhysical.getQueueFamilyProperties()
     };
@@ -680,7 +680,7 @@ void HelloTriangleApplication::createLogicalDevice() {
     };
 }
 
-void HelloTriangleApplication::initWindow() {
+void VulkanDemoApp::initWindow() {
     const bool init { SDL_Init(SDL_INIT_VIDEO) };
     assert(init && "Could not initialize SDL3 library");
     mpSDLWindow = SDL_CreateWindow(
@@ -690,7 +690,7 @@ void HelloTriangleApplication::initWindow() {
     );
 }
 
-void HelloTriangleApplication::mainLoop() {
+void VulkanDemoApp::mainLoop() {
     bool shouldExit { false };
     while(true) {
         // check if we need to exit, then exit if necessary
@@ -722,18 +722,18 @@ void HelloTriangleApplication::mainLoop() {
     mDeviceLogical.waitIdle();
 }
 
-void HelloTriangleApplication::cleanup() {
+void VulkanDemoApp::cleanup() {
     cleanupSwapChain();
     SDL_DestroyWindow(mpSDLWindow);
     SDL_Quit();
 }
 
-void HelloTriangleApplication::cleanupSwapChain() {
+void VulkanDemoApp::cleanupSwapChain() {
     mSwapChainImageViews.clear();
     mSwapChain = nullptr;
 }
 
-void HelloTriangleApplication::drawFrame() {
+void VulkanDemoApp::drawFrame() {
     // await the signaling of the fence, indicating that the command
     // commands from the last batch of work have been processed, and
     // the buffer can be safely overwritten.
@@ -824,7 +824,7 @@ void HelloTriangleApplication::drawFrame() {
     mCurrentFrameIndex = (1 + mCurrentFrameIndex) % kMaxFramesInFlight;
 }
 
-vk::SurfaceFormatKHR HelloTriangleApplication::ChooseSwapSurfaceFormat(
+vk::SurfaceFormatKHR VulkanDemoApp::ChooseSwapSurfaceFormat(
     const std::vector<vk::SurfaceFormatKHR>& availableFormats
 ) {
     assert(!availableFormats.empty());
@@ -847,7 +847,7 @@ vk::SurfaceFormatKHR HelloTriangleApplication::ChooseSwapSurfaceFormat(
     return desiredFormat;
 }
 
-vk::PresentModeKHR HelloTriangleApplication::ChooseSwapPresentMode(const std::vector<vk::PresentModeKHR>& availableModes) {
+vk::PresentModeKHR VulkanDemoApp::ChooseSwapPresentMode(const std::vector<vk::PresentModeKHR>& availableModes) {
     const auto supportsFIFO {
         std::find(availableModes.cbegin(), availableModes.cend(),
             vk::PresentModeKHR::eFifo
@@ -864,7 +864,7 @@ vk::PresentModeKHR HelloTriangleApplication::ChooseSwapPresentMode(const std::ve
     return supportsMailbox? vk::PresentModeKHR::eMailbox: vk::PresentModeKHR::eFifo;
 }
 
-vk::Extent2D HelloTriangleApplication::chooseSwapExtent(const vk::SurfaceCapabilitiesKHR& capabilities) {
+vk::Extent2D VulkanDemoApp::chooseSwapExtent(const vk::SurfaceCapabilitiesKHR& capabilities) {
     // guard: allow the window manager to set our extent on our behalf, which is the
     // usual case and requires us to do nothing
     constexpr auto undefined { std::numeric_limits<uint32_t>::max() };
@@ -882,7 +882,7 @@ vk::Extent2D HelloTriangleApplication::chooseSwapExtent(const vk::SurfaceCapabil
     };
 }
 
-uint32_t HelloTriangleApplication::ChooseSwapMinImageCount(const vk::SurfaceCapabilitiesKHR& capabilities) {
+uint32_t VulkanDemoApp::ChooseSwapMinImageCount(const vk::SurfaceCapabilitiesKHR& capabilities) {
     auto minImageCount { std::max(3u, capabilities.minImageCount) };
     if(
         (0 < capabilities.maxImageCount)
@@ -893,7 +893,7 @@ uint32_t HelloTriangleApplication::ChooseSwapMinImageCount(const vk::SurfaceCapa
     return minImageCount;
 }
 
-std::vector<char> HelloTriangleApplication::ReadFile(const std::string& filename) {
+std::vector<char> VulkanDemoApp::ReadFile(const std::string& filename) {
     std::ifstream file { filename, std::ios::ate | std::ios::binary };
     if(!file.is_open()) {
         throw std::runtime_error("failed to open file!");
@@ -909,7 +909,7 @@ std::vector<char> HelloTriangleApplication::ReadFile(const std::string& filename
     return buffer;
 }
 
-vk::raii::ShaderModule HelloTriangleApplication::createShaderModule(const std::vector<char>& code) const {
+vk::raii::ShaderModule VulkanDemoApp::createShaderModule(const std::vector<char>& code) const {
     vk::ShaderModuleCreateInfo createInfo {};
     createInfo.codeSize = code.size();
     // vector's default allocator already makes sure that data satisfies
