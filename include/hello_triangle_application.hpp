@@ -102,6 +102,12 @@ private:
     void cleanup();
 
     /**
+     * @brief Clears swapchain related objects when the active swap chain is discarded.
+     *
+     */
+    void cleanupSwapChain();
+
+    /**
      * @brief Perform rendering commands as necessary per our rendering pipeline.
      *
      * Drawing a frame is comprised of the following steps:
@@ -131,6 +137,13 @@ private:
      *
      */
     void createSwapChain();
+
+    /**
+     * @brief Recreates swap chain, necessary for e.g., when the size of the window or
+     * the application's display mode changes.
+     *
+     */
+    void recreateSwapChain();
 
     /**
      * @brief Retrieves and stores about the best GPU hardware available on this
@@ -369,6 +382,12 @@ private:
      *
      */
     uint32_t mCurrentFrameIndex { 0 };
+
+    /**
+     * @brief Flag set when the window was recently resized.
+     *
+     */
+    bool mFramebufferResized { false };
 };
 
 #endif

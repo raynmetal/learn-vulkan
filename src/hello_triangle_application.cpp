@@ -8,6 +8,7 @@
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_vulkan.h>
 
+#define VULKAN_HPP_HANDLE_ERROR_OUT_OF_DATE_AS_SUCCESS
 #include <vulkan/vulkan_raii.hpp>
 
 #include "hello_triangle_application.hpp"
@@ -165,6 +166,15 @@ void HelloTriangleApplication::createSwapChain() {
     mSwapChainImages = mSwapChain.getImages();
 }
 
+void HelloTriangleApplication::recreateSwapChain() {
+    mDeviceLogical.waitIdle();
+
+    cleanupSwapChain();
+
+    createSwapChain();
+    createImageViews();
+}
+
 void HelloTriangleApplication::createImageViews() {
     assert(mSwapChainImageViews.empty() && "Swap chain images have already been initialized");
     vk::ImageViewCreateInfo imageViewCreateInfo {};
@@ -172,10 +182,7 @@ void HelloTriangleApplication::createImageViews() {
     imageViewCreateInfo.format = mSwapChainSurfaceFormat.format;
     imageViewCreateInfo.subresourceRange = {
         vk::ImageAspectFlagBits::eColor,
-        0,
-        1,
-        0,
-        1,
+        0, 1, 0, 1,
     };
 
     for(const auto& image: mSwapChainImages) {
@@ -693,6 +700,13 @@ void HelloTriangleApplication::mainLoop() {
                 case SDL_EVENT_QUIT:
                     shouldExit = true;
                     break;
+
+                // inform renderer when resize takes place
+                case SDL_EVENT_DISPLAY_CONTENT_SCALE_CHANGED:
+                case SDL_EVENT_WINDOW_RESIZED:
+                    mFramebufferResized = true;
+                    break;
+
                 default:
                     break;
             }
@@ -709,13 +723,14 @@ void HelloTriangleApplication::mainLoop() {
 }
 
 void HelloTriangleApplication::cleanup() {
-    // swap chain destructor causes seg fault (I think) because it's called after
-    // the destruction of its owning Vulkan instance
-    mSwapChainImages.clear();
-    mSwapChain = nullptr;
-
+    cleanupSwapChain();
     SDL_DestroyWindow(mpSDLWindow);
     SDL_Quit();
+}
+
+void HelloTriangleApplication::cleanupSwapChain() {
+    mSwapChainImageViews.clear();
+    mSwapChain = nullptr;
 }
 
 void HelloTriangleApplication::drawFrame() {
@@ -731,17 +746,36 @@ void HelloTriangleApplication::drawFrame() {
         throw std::runtime_error("Failed to wait for fence!");
     }
 
-    // reset fence to unsignaled, indicating that it is unsafe for any
-    // thread to write to the command buffer for the time being.
-    mDeviceLogical.resetFences(*mFencesFrameInFlight[mCurrentFrameIndex]);
-
-    // acquire the next target image in the swap chain, then record our
-    // rendering commands.
-    auto [result, imageIndex] = mSwapChain.acquireNextImage(
+    // acquire the next target image in the swap chain, recreating it if necessary
+    const auto [result, imageIndex] = mSwapChain.acquireNextImage(
         UINT64_MAX,
         *mSemaphoresPresentComplete[mCurrentFrameIndex],
         nullptr
     );
+
+    // recreate the swapchain only if rendering to the acquired image is simply
+    // not possible
+    if(result == vk::Result::eErrorOutOfDateKHR) {
+        recreateSwapChain();
+        return;
+    }
+
+    // throw an error if we haven't gotten an expected success state
+    if(result != vk::Result::eSuccess && result != vk::Result::eSuboptimalKHR) {
+        assert(
+            (result == vk::Result::eTimeout || result == vk::Result::eNotReady)
+            && "vk::raii::SwapchainKHR::acquireNextImage() returned an unexpected value."
+        );
+        throw std::runtime_error("failed to acquire swap chain image!");
+    }
+
+    // reset fence to unsignaled, indicating that it is unsafe for any
+    // thread to write to the command buffer for the time being.
+    //
+    // delayed until we know for certain we'll be writing to this command buffer,
+    // otherwise we might lock off this command buffer permanently
+    mDeviceLogical.resetFences(*mFencesFrameInFlight[mCurrentFrameIndex]);
+
     mCommandBuffers[mCurrentFrameIndex].reset();
     recordCommandBuffer(imageIndex);
 
@@ -776,12 +810,15 @@ void HelloTriangleApplication::drawFrame() {
     presentInfoKHR.pImageIndices = &imageIndex;
 
     const auto presentationSucceeded { mGraphicsQueue.presentKHR(presentInfoKHR) };
-    switch(presentationSucceeded) {
-        case vk::Result::eSuccess:
-            break;
-        default:
-            std::cerr << "Unexpected error during presentation occurred.\n";
-            break;
+    if(
+        presentationSucceeded == vk::Result::eSuboptimalKHR
+        || presentationSucceeded == vk::Result::eErrorOutOfDateKHR
+        || mFramebufferResized
+    ) {
+        mFramebufferResized = false;
+        recreateSwapChain();
+    } else {
+
     }
 
     mCurrentFrameIndex = (1 + mCurrentFrameIndex) % kMaxFramesInFlight;
