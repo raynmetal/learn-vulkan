@@ -17,6 +17,7 @@ target_sources(
     BASE_DIRS include
     FILES
         include/vulkan_demo_app.hpp
+        include/vertex.hpp
 )
 
 find_package(SDL3 REQUIRED CONFIG REQUIRED COMPONENTS SDL3)

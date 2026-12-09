@@ -1,0 +1,83 @@
+#include <array>
+
+#include <vulkan/vulkan_raii.hpp>
+#include <glm/glm.hpp>
+
+/**
+ * @brief Data representing a single 2D colored vertex.
+ *
+ */
+struct Vertex {
+    /**
+     * @brief The position of the vertex.
+     *
+     */
+    glm::vec2 mPosition {};
+
+    /**
+     * @brief The color of the vertex.
+     *
+     */
+    glm::vec3 mColor {};
+
+    /**
+     * @brief Returns a description of the array(s) on which vertex data will be
+     * bound, as well as the size of each entry in each array.
+     *
+     */
+    static constexpr vk::VertexInputBindingDescription GetBindingDescription() {
+        vk::VertexInputBindingDescription description {};
+
+        description.binding = 0;
+        description.stride = sizeof(Vertex);
+        description.inputRate = vk::VertexInputRate::eVertex;
+
+        return description;
+    };
+
+    /**
+     * @brief Describes the layout of each attribute making up a single vertex.
+     *
+     */
+    static constexpr std::array<vk::VertexInputAttributeDescription, 2> GetAttributeDescriptions() {
+        vk::VertexInputAttributeDescription position {};
+        // index of the corresponding variable in vertex shader
+        position.location = 0;
+        // the array in which this attribute is available
+        position.binding = 0;
+        // the format of the data.  Here we have 2 signed floats
+        position.format = vk::Format::eR32G32Sfloat;
+        // relative to the start address of a vertex's data in an array, the
+        // offset of this attribute in bytes
+        position.offset = offsetof(Vertex, mPosition);
+
+        vk::VertexInputAttributeDescription color {};
+        color.location = 1;
+        color.binding = 0;
+        color.format = vk::Format::eR32G32B32Sfloat;
+        color.offset = offsetof(Vertex, mColor);
+
+        return { position, color };
+    }
+};
+
+/**
+ * @brief 3 vertices representing a single triangle in clockwise winding.
+ *
+ */
+constexpr std::array<Vertex, 3> kVerticesTriangle { {
+    { // top
+        .mPosition { 0.f, -.5f },
+        .mColor { 1.f, 0.f, 0.f }
+    },
+    { // bottom-right
+        .mPosition { .5f, .5f },
+        .mColor { 0.f, 1.f, 0.f }
+    },
+    { // bottom-left
+        .mPosition { -.5f, .5f },
+        .mColor { 0.f, 0.f, 1.f }
+    },
+} };
+
+

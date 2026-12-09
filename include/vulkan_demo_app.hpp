@@ -59,6 +59,13 @@ private:
     static uint32_t ChooseSwapMinImageCount(const vk::SurfaceCapabilitiesKHR& capabilities);
 
     /**
+     * @brief Discovers index of memory suitable for use by our application as specified
+     * by the typeFilter.
+     *
+     */
+    uint32_t findMemoryType(uint32_t typeFilter, vk::MemoryPropertyFlags memoryPropertyFlags);
+
+    /**
      * @brief Select the resolution of the swap chain images, usually the resolution of the
      * allocated window in pixels.
      *
@@ -152,6 +159,7 @@ private:
      */
     void pickPhysicalDevice();
 
+
     /**
      * @brief Creates a logical device exposing the capabilities of the selected
      * physical GPU device.
@@ -181,6 +189,12 @@ private:
      *
      */
     void createCommandPool();
+
+    /**
+     * @brief Creates a buffer in GPU memory for holding vertex data.
+     *
+     */
+    void createVertexBuffer();
 
     /**
      * @brief Create the actual buffer on which we'll record the commands we want
@@ -376,6 +390,18 @@ private:
      *
      */
     std::vector<vk::raii::Fence> mFencesFrameInFlight {};
+
+    /**
+     * @brief Handle of the buffer allocated in GPU memory for storing vertex data.
+     *
+     */
+    vk::raii::Buffer mVertexBuffer { nullptr };
+
+    /**
+     * @brief The actually allocated video memory associated with the vertex buffer.
+     *
+     */
+    vk::raii::DeviceMemory mVertexBufferMemory { nullptr };
 
     /**
      * @brief Index of the frame whose commands should be queued.

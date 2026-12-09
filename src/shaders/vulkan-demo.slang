@@ -1,26 +1,31 @@
-static float2 positions[3] = float2[](
-    float2(0.0, -0.5),
-    float2(0.5, 0.5),
-    float2(-0.5, 0.5),
-);
+/**
+ * @brief Structure of vertex data being fed to the VertexOutput class.
+ *
+ */
+struct VSInput {
+    /**
+     * @brief 2D position associated with this vertex.
+     *
+     * @NOTE: We can use `[[vk::location(0)]]` to explicitly set this attribute's
+     * location.
+     */
+    float2 inPosition;
 
-static float3 colors[3] = float3[](
-    float3(1.0, 0.0, 0.0),
-    float3(0.0, 1.0, 0.0),
-    float3(0.0, 0.0, 1.0),
-);
+    /**
+     * @brief The color of this vertex, to be interpolated with colors of other
+     * vertices that share the same face for intermediate fragments.
+     *
+     * @NOTE: We can use `[[vk::location(1)]]` to explicitly set this attribute's
+     * location.
+     */
+    float3 inColor;
+};
 
 /**
  * @brief Struct for vertex shader output or fragment shader input data.
  *
  */
 struct VertexOutput {
-    /**
-     * @brief The color of each individual vertex, interpolated with connected
-     * vertices for color of intermediate vertices.
-     *
-     */
-    float3 color;
 
     /**
      * @brief Transformed vertex output, received as input by the fragment
@@ -31,23 +36,27 @@ struct VertexOutput {
      * makes it to the fragment shader.
      *
      */
-    float4 sv_position: SV_Position;
+    float4 position: SV_Position;
+
+    /**
+     * @brief The color of each individual vertex, interpolated with connected
+     * vertices for color of intermediate fragments.
+     *
+     */
+    float3 color;
 };
 
 /**
- * @brief Basic vertex shader that transforms a single triangle whose
- * vertices are stored in the static "positions" array.
- *
- * The `SV_VertexID` annotation makes it so that the shader's input is
- * filled with what Vulkan considers the id of the vertex being processed.
+ * @brief Simple vertex shader that passes on input positions and colors as-is to
+ * the rasterizer.
  *
  */
 [shader("vertex")]
-VertexOutput vertMain(uint vid: SV_VertexID) {
+VertexOutput vertMain(VSInput input) {
     VertexOutput output;
 
-    output.sv_position = float4(positions[vid], 0.0, 1.0);
-    output.color = colors[vid];
+    output.position = float4(input.inPosition, 0.0, 1.0);
+    output.color = input.inColor;
 
     return output;
 }

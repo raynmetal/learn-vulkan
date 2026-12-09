@@ -11,8 +11,9 @@
 #define VULKAN_HPP_HANDLE_ERROR_OUT_OF_DATE_AS_SUCCESS
 #include <vulkan/vulkan_raii.hpp>
 
+#include "vertex.hpp"
+
 #include "vulkan_demo_app.hpp"
-#include "vulkan/vulkan.hpp"
 
 void VulkanDemoApp::run() {
     initWindow();
@@ -31,6 +32,7 @@ void VulkanDemoApp::initVulkan() {
     createImageViews();
     createGraphicsPipeline();
     createCommandPool();
+    createVertexBuffer();
     createCommandBuffers();
     createSyncObjects();
 }
@@ -195,7 +197,7 @@ void VulkanDemoApp::createGraphicsPipeline()  {
     // create a wrapper over shader source code defined in spir-v, essentially
     // a library of shader functions and variables
     const vk::raii::ShaderModule shaderModule { createShaderModule(
-       ReadFile("shaders/hello-triangle-shader.spv")
+       ReadFile("shaders/vulkan-demo-shader.spv")
     ) };
 
     // define vertex shader stage properties
@@ -227,10 +229,14 @@ void VulkanDemoApp::createGraphicsPipeline()  {
     dynamicStateCreateInfo.dynamicStateCount = dynamicStates.size();
     dynamicStateCreateInfo.pDynamicStates = dynamicStates.data();
 
-    // define structure of vertex input (unused for the time being)
-    // `.pVertexBindingDescriptions` and `.pVertexAttributeDescriptions`
-    // describe this structure.
+    // define structure of vertex input
+    constexpr auto bindingDescription { Vertex::GetBindingDescription() };
+    constexpr auto attributeDescriptions { Vertex::GetAttributeDescriptions() };
     vk::PipelineVertexInputStateCreateInfo vertexInputInfo {};
+    vertexInputInfo.vertexBindingDescriptionCount = 1;
+    vertexInputInfo.pVertexBindingDescriptions = &bindingDescription;
+    vertexInputInfo.vertexAttributeDescriptionCount = attributeDescriptions.size();
+    vertexInputInfo.pVertexAttributeDescriptions = attributeDescriptions.data();
 
     // configure primitive assembly to group every 3 vertices into 1 triangle
     vk::PipelineInputAssemblyStateCreateInfo inputAssemblyState {};
@@ -347,6 +353,55 @@ void VulkanDemoApp::createCommandBuffers() {
     mCommandBuffers = vk::raii::CommandBuffers { mDeviceLogical, allocInfo };
 }
 
+void VulkanDemoApp::createVertexBuffer() {
+    // specify the allocated space, usage of the new vertex buffer
+    vk::BufferCreateInfo bufferInfo {};
+    bufferInfo.size = sizeof(kVerticesTriangle[0]) * kVerticesTriangle.size();
+    bufferInfo.usage = vk::BufferUsageFlagBits::eVertexBuffer;
+    bufferInfo.sharingMode = vk::SharingMode::eExclusive;
+
+    // create a handle to the buffer
+    mVertexBuffer = vk::raii::Buffer{ mDeviceLogical, bufferInfo };
+
+    // allocate memory to it
+    const vk::MemoryRequirements memoryReqs {
+        mVertexBuffer.getMemoryRequirements()
+    };
+    vk::MemoryAllocateInfo memoryAllocateInfo {};
+    memoryAllocateInfo.allocationSize = memoryReqs.size;
+    memoryAllocateInfo.memoryTypeIndex = findMemoryType(
+        memoryReqs.memoryTypeBits,
+        (
+            vk::MemoryPropertyFlagBits::eHostVisible
+            | vk::MemoryPropertyFlagBits::eHostCoherent
+        )
+    );
+    mVertexBufferMemory = vk::raii::DeviceMemory(mDeviceLogical, memoryAllocateInfo);
+
+    // associate the allocated memory with the buffer handle
+    mVertexBuffer.bindMemory(*mVertexBufferMemory, 0);
+
+    // associate some region of CPU memory with GPU memory which the GPU
+    // can directly access
+    //
+    // any reads/writes to this region of memory are now visible to the GPU
+    void* data = mVertexBufferMemory.mapMemory(
+        0, // offset
+        bufferInfo.size // size
+    );
+
+    // copy over our triangle vertex data to this GPU accessible memory
+    memcpy(data, kVerticesTriangle.data(), bufferInfo.size);
+
+    // free this region of CPU memory
+    //
+    // (guarantee that host memory is written to before the unmap using
+    // memory property `vk::MemoryPropertyFlagBits::eHostCoherent`, or by
+    // calling `vk::raii::Device::flushMappedMemoryRanges` and then
+    // `vk::raii::Device::invalidateMappedMemoryRanges`)
+    mVertexBufferMemory.unmapMemory();
+}
+
 void VulkanDemoApp::createSyncObjects() {
     assert(
         mSemaphoresPresentComplete.empty()
@@ -425,6 +480,11 @@ void VulkanDemoApp::recordCommandBuffer(uint32_t imageIndex)  {
         vk::PipelineBindPoint::eGraphics,
         *mGraphicsPipeline
     );
+    commandBuffer.bindVertexBuffers(
+        0,// offset into the bindings
+        *mVertexBuffer, // array of buffers to bind
+        {0} // byte offset to start of vertex data
+    );
     commandBuffer.setViewport(0, vk::Viewport(
         0.f,                                         // start x
         0.f,                                         // start y
@@ -438,7 +498,7 @@ void VulkanDemoApp::recordCommandBuffer(uint32_t imageIndex)  {
         mSwapChainExtent
     ));
     commandBuffer.draw(
-        3, // no. of vertices
+        static_cast<uint32_t>(kVerticesTriangle.size()), // no. of vertices
         1, // no. of instances
         0, // offset of first vertex
         0  // offset of first instance
@@ -918,4 +978,24 @@ vk::raii::ShaderModule VulkanDemoApp::createShaderModule(const std::vector<char>
 
     return vk::raii::ShaderModule{ mDeviceLogical, createInfo};
 }
+
+uint32_t VulkanDemoApp::findMemoryType(uint32_t typeFilter, vk::MemoryPropertyFlags memPropertyReqs) {
+    const vk::PhysicalDeviceMemoryProperties memProperties {
+        mDevicePhysical.getMemoryProperties()
+    };
+    for(uint32_t i { 0 }; i < memProperties.memoryTypeCount; ++i) {
+        if(
+            // not filtered out by the type filter
+            typeFilter & (1<<i)
+            // discovered properties match those required
+            && (memProperties.memoryTypes[i].propertyFlags & memPropertyReqs)
+        ) {
+            return i;
+        }
+    }
+
+    throw std::runtime_error("Failed to find a suitable memory type!");
+}
+
+
 
