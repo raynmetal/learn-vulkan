@@ -393,6 +393,8 @@ void VulkanDemoApp::createVertexBuffer() {
             vk::BufferUsageFlagBits::eVertexBuffer
             | vk::BufferUsageFlagBits::eTransferDst
         ),
+        // memory inaccessible to the CPU, but allows for faster reads on
+        // the GPU itself
         vk::MemoryPropertyFlagBits::eDeviceLocal
     );
 
