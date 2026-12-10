@@ -1,5 +1,6 @@
 #include <fstream>
 #include <iostream>
+#include <tuple>
 #include <map>
 #include <string>
 #include <limits>
@@ -354,44 +355,29 @@ void VulkanDemoApp::createCommandBuffers() {
 }
 
 void VulkanDemoApp::createVertexBuffer() {
-    // specify the allocated space, usage of the new vertex buffer
-    vk::BufferCreateInfo bufferInfo {};
-    bufferInfo.size = sizeof(kVerticesTriangle[0]) * kVerticesTriangle.size();
-    bufferInfo.usage = vk::BufferUsageFlagBits::eVertexBuffer;
-    bufferInfo.sharingMode = vk::SharingMode::eExclusive;
-
-    // create a handle to the buffer
-    mVertexBuffer = vk::raii::Buffer{ mDeviceLogical, bufferInfo };
-
-    // allocate memory to it
-    const vk::MemoryRequirements memoryReqs {
-        mVertexBuffer.getMemoryRequirements()
+    // create buffer and buffer memory for transferring vertex data
+    const vk::DeviceSize bufferSize {
+        sizeof(kVerticesTriangle[0]) * kVerticesTriangle.size()
     };
-    vk::MemoryAllocateInfo memoryAllocateInfo {};
-    memoryAllocateInfo.allocationSize = memoryReqs.size;
-    memoryAllocateInfo.memoryTypeIndex = findMemoryType(
-        memoryReqs.memoryTypeBits,
+    auto [stagingBuffer, stagingBufferMemory] = createBuffer(
+        bufferSize,
+        vk::BufferUsageFlagBits::eTransferSrc,
         (
             vk::MemoryPropertyFlagBits::eHostVisible
             | vk::MemoryPropertyFlagBits::eHostCoherent
         )
     );
-    mVertexBufferMemory = vk::raii::DeviceMemory(mDeviceLogical, memoryAllocateInfo);
-
-    // associate the allocated memory with the buffer handle
-    mVertexBuffer.bindMemory(*mVertexBufferMemory, 0);
 
     // associate some region of CPU memory with GPU memory which the GPU
     // can directly access
     //
     // any reads/writes to this region of memory are now visible to the GPU
-    void* data = mVertexBufferMemory.mapMemory(
-        0, // offset
-        bufferInfo.size // size
+    void* dataStaging = stagingBufferMemory.mapMemory(
+        0 /* offset */, bufferSize /* size */
     );
 
     // copy over our triangle vertex data to this GPU accessible memory
-    memcpy(data, kVerticesTriangle.data(), bufferInfo.size);
+    memcpy(dataStaging, kVerticesTriangle.data(), bufferSize);
 
     // free this region of CPU memory
     //
@@ -399,7 +385,18 @@ void VulkanDemoApp::createVertexBuffer() {
     // memory property `vk::MemoryPropertyFlagBits::eHostCoherent`, or by
     // calling `vk::raii::Device::flushMappedMemoryRanges` and then
     // `vk::raii::Device::invalidateMappedMemoryRanges`)
-    mVertexBufferMemory.unmapMemory();
+    stagingBufferMemory.unmapMemory();
+
+    std::tie(mVertexBuffer, mVertexBufferMemory) = createBuffer(
+        bufferSize,
+        (
+            vk::BufferUsageFlagBits::eVertexBuffer
+            | vk::BufferUsageFlagBits::eTransferDst
+        ),
+        vk::MemoryPropertyFlagBits::eDeviceLocal
+    );
+
+    copyBuffer(stagingBuffer, mVertexBuffer, bufferSize);
 }
 
 void VulkanDemoApp::createSyncObjects() {
@@ -997,5 +994,66 @@ uint32_t VulkanDemoApp::findMemoryType(uint32_t typeFilter, vk::MemoryPropertyFl
     throw std::runtime_error("Failed to find a suitable memory type!");
 }
 
+std::pair<vk::raii::Buffer, vk::raii::DeviceMemory> VulkanDemoApp::createBuffer(
+    vk::DeviceSize size,
+    vk::BufferUsageFlags usage,
+    vk::MemoryPropertyFlags properties,
+    vk::SharingMode sharingMode
+) {
+    // specify the allocated space, usage of the new buffer
+    vk::BufferCreateInfo bufferInfo {};
+    bufferInfo.size = size;
+    bufferInfo.usage = usage;
+    bufferInfo.sharingMode = sharingMode;
 
+    // create a handle to the buffer
+    vk::raii::Buffer buffer { mDeviceLogical, bufferInfo };
+
+    // allocate memory to it
+    const vk::MemoryRequirements memoryReqs {
+        buffer.getMemoryRequirements()
+    };
+    vk::MemoryAllocateInfo memoryAllocateInfo {};
+    memoryAllocateInfo.allocationSize = memoryReqs.size;
+    memoryAllocateInfo.memoryTypeIndex = findMemoryType(
+        memoryReqs.memoryTypeBits,
+        properties
+    );
+    vk::raii::DeviceMemory bufferMemory { vk::raii::DeviceMemory(mDeviceLogical, memoryAllocateInfo) };
+
+    // associate the allocated memory with the buffer handle
+    buffer.bindMemory(*bufferMemory, 0);
+
+    // move and not copy, to avoid destruction of resources
+    return { std::move(buffer), std::move(bufferMemory) };
+}
+
+void VulkanDemoApp::copyBuffer(
+    vk::raii::Buffer& srcBuffer, vk::raii::Buffer& dstBuffer, vk::DeviceSize size
+) {
+    // define the properties of the command buffer used for performing the copy
+    vk::CommandBufferAllocateInfo allocInfo {};
+    allocInfo.commandPool = mCommandPool;
+    allocInfo.level = vk::CommandBufferLevel::ePrimary;
+    allocInfo.commandBufferCount = 1;
+
+    // create the command buffer and use it
+    vk::raii::CommandBuffer commandBufferCopy {
+        std::move(mDeviceLogical.allocateCommandBuffers(allocInfo).front())
+    };
+
+    // queue copy instructions to a command buffer
+    vk::CommandBufferBeginInfo beginInfo {};
+    beginInfo.flags = vk::CommandBufferUsageFlagBits::eOneTimeSubmit;
+    commandBufferCopy.begin(beginInfo);
+    commandBufferCopy.copyBuffer(*srcBuffer, *dstBuffer, vk::BufferCopy(0, 0, size));
+    commandBufferCopy.end();
+
+    // push commands to graphics queue for execution
+    vk::SubmitInfo submitInfo {};
+    submitInfo.commandBufferCount = 1;
+    submitInfo.pCommandBuffers = &*commandBufferCopy;
+    mGraphicsQueue.submit(submitInfo, nullptr);
+    mGraphicsQueue.waitIdle();
+}
 

@@ -253,6 +253,34 @@ private:
     void createSyncObjects();
 
     /**
+     * @brief General purpose function for allocating a GPU local or accessible
+     * buffer.
+     *
+     * @param size Size of the buffer in bytes
+     * @param usage Usage of the buffer (e.g., storing vertex data, index data,
+     * uniforms, etc.,)
+     * @param properties Among other things, memory-related features/behaviors this
+     * buffer is expected to use
+     * @param sharingMode Whether this resource is to be shared across queue families
+     */
+    std::pair<vk::raii::Buffer, vk::raii::DeviceMemory> createBuffer(
+        vk::DeviceSize size,
+        vk::BufferUsageFlags usage,
+        vk::MemoryPropertyFlags properties,
+        vk::SharingMode sharingMode=vk::SharingMode::eExclusive
+    );
+
+    /**
+     * @brief Copies the contents of one buffer to another
+     *
+     */
+    void copyBuffer(
+        vk::raii::Buffer& srcBuffer,
+        vk::raii::Buffer& dstBuffer,
+        vk::DeviceSize size
+    );
+
+    /**
      * @brief A pointer to some kind of state struct, with wrappers over C-like Vulkan
      * functions describing the current platform.
      *
