@@ -1,11 +1,11 @@
 #include <iostream>
 #include <cstdlib>
 
-#include "hello_triangle_application.hpp"
+#include "vulkan_demo_app.hpp"
 
 int main() {
     try {
-        HelloTriangleApplication app;
+        VulkanDemoApp app;
         app.run();
     } catch(const std::exception& e) {
         std::cerr  << e.what() << std::endl;

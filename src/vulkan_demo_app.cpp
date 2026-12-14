@@ -1,5 +1,6 @@
 #include <fstream>
 #include <iostream>
+#include <tuple>
 #include <map>
 #include <string>
 #include <limits>
@@ -8,19 +9,21 @@
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_vulkan.h>
 
+#define VULKAN_HPP_HANDLE_ERROR_OUT_OF_DATE_AS_SUCCESS
 #include <vulkan/vulkan_raii.hpp>
 
-#include "hello_triangle_application.hpp"
-#include "vulkan/vulkan.hpp"
+#include "vertex.hpp"
 
-void HelloTriangleApplication::run() {
+#include "vulkan_demo_app.hpp"
+
+void VulkanDemoApp::run() {
     initWindow();
     initVulkan();
     mainLoop();
     cleanup();
 }
 
-void HelloTriangleApplication::initVulkan() {
+void VulkanDemoApp::initVulkan() {
     assert(mInstance == nullptr && "This application has already been initialized");
     createVulkanInstance();
     createVulkanSurface();
@@ -30,13 +33,15 @@ void HelloTriangleApplication::initVulkan() {
     createImageViews();
     createGraphicsPipeline();
     createCommandPool();
-    createCommandBuffer();
+    createVertexBuffer();
+    createIndexBuffer();
+    createCommandBuffers();
     createSyncObjects();
 }
 
-void HelloTriangleApplication::createVulkanInstance() {
+void VulkanDemoApp::createVulkanInstance() {
     constexpr vk::ApplicationInfo appInfo {
-        "Hello Triangle", // application name
+        "Vertex Buffers", // application name
         VK_MAKE_VERSION(1, 0, 0), // application version
         "No Engine", // engine name
         VK_MAKE_VERSION(1, 0, 0), // engine version
@@ -103,7 +108,7 @@ void HelloTriangleApplication::createVulkanInstance() {
     mInstance = vk::raii::Instance(mContext, createInfo);
 }
 
-void HelloTriangleApplication::createVulkanSurface() {
+void VulkanDemoApp::createVulkanSurface() {
     // SDL's Vulkan surface creation doesn't understand vk::raii, so we use
     // the C interface here.
     VkSurfaceKHR _surface;
@@ -112,7 +117,7 @@ void HelloTriangleApplication::createVulkanSurface() {
     mSurface = vk::raii::SurfaceKHR(mInstance, _surface);
 }
 
-void HelloTriangleApplication::createSwapChain() {
+void VulkanDemoApp::createSwapChain() {
     // Get supported swap chain configuration taking into account device capabilities
     // and the Vulkan surface we've been provided.
     const auto surfaceCapabilities {
@@ -165,17 +170,23 @@ void HelloTriangleApplication::createSwapChain() {
     mSwapChainImages = mSwapChain.getImages();
 }
 
-void HelloTriangleApplication::createImageViews() {
+void VulkanDemoApp::recreateSwapChain() {
+    mDeviceLogical.waitIdle();
+
+    cleanupSwapChain();
+
+    createSwapChain();
+    createImageViews();
+}
+
+void VulkanDemoApp::createImageViews() {
     assert(mSwapChainImageViews.empty() && "Swap chain images have already been initialized");
     vk::ImageViewCreateInfo imageViewCreateInfo {};
     imageViewCreateInfo.viewType = vk::ImageViewType::e2D;
     imageViewCreateInfo.format = mSwapChainSurfaceFormat.format;
     imageViewCreateInfo.subresourceRange = {
         vk::ImageAspectFlagBits::eColor,
-        0,
-        1,
-        0,
-        1,
+        0, 1, 0, 1,
     };
 
     for(const auto& image: mSwapChainImages) {
@@ -184,11 +195,11 @@ void HelloTriangleApplication::createImageViews() {
     }
 }
 
-void HelloTriangleApplication::createGraphicsPipeline()  {
+void VulkanDemoApp::createGraphicsPipeline()  {
     // create a wrapper over shader source code defined in spir-v, essentially
     // a library of shader functions and variables
     const vk::raii::ShaderModule shaderModule { createShaderModule(
-       ReadFile("shaders/hello-triangle-shader.spv")
+       ReadFile("shaders/vulkan-demo-shader.spv")
     ) };
 
     // define vertex shader stage properties
@@ -220,10 +231,14 @@ void HelloTriangleApplication::createGraphicsPipeline()  {
     dynamicStateCreateInfo.dynamicStateCount = dynamicStates.size();
     dynamicStateCreateInfo.pDynamicStates = dynamicStates.data();
 
-    // define structure of vertex input (unused for the time being)
-    // `.pVertexBindingDescriptions` and `.pVertexAttributeDescriptions`
-    // describe this structure.
+    // define structure of vertex input
+    constexpr auto bindingDescription { Vertex::GetBindingDescription() };
+    constexpr auto attributeDescriptions { Vertex::GetAttributeDescriptions() };
     vk::PipelineVertexInputStateCreateInfo vertexInputInfo {};
+    vertexInputInfo.vertexBindingDescriptionCount = 1;
+    vertexInputInfo.pVertexBindingDescriptions = &bindingDescription;
+    vertexInputInfo.vertexAttributeDescriptionCount = attributeDescriptions.size();
+    vertexInputInfo.pVertexAttributeDescriptions = attributeDescriptions.data();
 
     // configure primitive assembly to group every 3 vertices into 1 triangle
     vk::PipelineInputAssemblyStateCreateInfo inputAssemblyState {};
@@ -314,7 +329,7 @@ void HelloTriangleApplication::createGraphicsPipeline()  {
     };
 }
 
-void HelloTriangleApplication::createCommandPool() {
+void VulkanDemoApp::createCommandPool() {
     assert(
         mDevicePhysicalGraphicsQueueIndex != (~0u)
         && "Queue supporting required graphics features not found on selected GPU"
@@ -329,39 +344,130 @@ void HelloTriangleApplication::createCommandPool() {
     mCommandPool = vk::raii::CommandPool { mDeviceLogical, poolInfo };
 }
 
-void HelloTriangleApplication::createCommandBuffer() {
-    // indicate that we want to allocate just one graphics command buffer
+void VulkanDemoApp::createCommandBuffers() {
+    // indicate that we want to allocate a couple of graphics command buffers
     // directly submitted by the application to the queue
     vk::CommandBufferAllocateInfo allocInfo {};
     allocInfo.commandPool = mCommandPool;
     allocInfo.level = vk::CommandBufferLevel::ePrimary;
-    allocInfo.commandBufferCount = 1;
+    allocInfo.commandBufferCount = kMaxFramesInFlight;
 
-    mCommandBuffer = std::move(
-        vk::raii::CommandBuffers { mDeviceLogical, allocInfo }.front()
+    mCommandBuffers = vk::raii::CommandBuffers { mDeviceLogical, allocInfo };
+}
+
+void VulkanDemoApp::createVertexBuffer() {
+    // create buffer and buffer memory for transferring vertex data
+    const vk::DeviceSize bufferSize {
+        sizeof(kVerticesRectangle[0]) * kVerticesRectangle.size()
+    };
+    auto [stagingBuffer, stagingBufferMemory] = createBuffer(
+        bufferSize,
+        vk::BufferUsageFlagBits::eTransferSrc,
+        (
+            vk::MemoryPropertyFlagBits::eHostVisible
+            | vk::MemoryPropertyFlagBits::eHostCoherent
+        )
     );
+
+    // associate some region of CPU memory with GPU memory which the GPU
+    // can directly access
+    //
+    // any reads/writes to this region of memory are now visible to the GPU
+    void* dataStaging = stagingBufferMemory.mapMemory(
+        0 /* offset */, bufferSize /* size */
+    );
+
+    // copy over our triangle vertex data to this GPU accessible memory
+    memcpy(dataStaging, kVerticesRectangle.data(), bufferSize);
+
+    // free this region of CPU memory
+    //
+    // (guarantee that host memory is written to before the unmap using
+    // memory property `vk::MemoryPropertyFlagBits::eHostCoherent`, or by
+    // calling `vk::raii::Device::flushMappedMemoryRanges` and then
+    // `vk::raii::Device::invalidateMappedMemoryRanges`)
+    stagingBufferMemory.unmapMemory();
+
+    std::tie(mVertexBuffer, mVertexBufferMemory) = createBuffer(
+        bufferSize,
+        (
+            vk::BufferUsageFlagBits::eVertexBuffer
+            | vk::BufferUsageFlagBits::eTransferDst
+        ),
+        // memory inaccessible to the CPU, but allows for faster reads on
+        // the GPU itself
+        vk::MemoryPropertyFlagBits::eDeviceLocal
+    );
+
+    copyBuffer(stagingBuffer, mVertexBuffer, bufferSize);
 }
 
-void HelloTriangleApplication::createSyncObjects() {
-    mSemaphorePresentComplete = vk::raii::Semaphore {
-        mDeviceLogical, vk::SemaphoreCreateInfo {}
+void VulkanDemoApp::createIndexBuffer() {
+    const vk::DeviceSize bufferSize {
+        sizeof(kIndicesRectangle[0]) * kIndicesRectangle.size()
     };
-    mSemaphoreRenderFinish = vk::raii::Semaphore {
-        mDeviceLogical, vk::SemaphoreCreateInfo{}
-    };
-    mFenceDrawComplete = vk::raii::Fence {
-        mDeviceLogical,
-        vk::FenceCreateInfo { vk::FenceCreateFlagBits::eSignaled }
-    };
+    auto [stagingBuffer, stagingBufferMemory] = createBuffer (
+        bufferSize,
+        vk::BufferUsageFlagBits::eTransferSrc,
+        (
+            vk::MemoryPropertyFlagBits::eHostVisible
+            | vk::MemoryPropertyFlagBits::eHostCoherent
+        )
+    );
+
+    void* data { stagingBufferMemory.mapMemory(0, bufferSize) };
+    memcpy(data, kIndicesRectangle.data(), static_cast<std::size_t>(bufferSize));
+    stagingBufferMemory.unmapMemory();
+
+    std::tie(mIndexBuffer, mIndexBufferMemory) = createBuffer(
+        bufferSize,
+        (
+            vk::BufferUsageFlagBits::eIndexBuffer
+            | vk::BufferUsageFlagBits::eTransferDst
+        ),
+        vk::MemoryPropertyFlagBits::eDeviceLocal
+    );
+
+    copyBuffer(stagingBuffer, mIndexBuffer, bufferSize);
 }
 
-void HelloTriangleApplication::recordCommandBuffer(uint32_t imageIndex)  {
+void VulkanDemoApp::createSyncObjects() {
+    assert(
+        mSemaphoresPresentComplete.empty()
+        && mSemaphoresRenderFinish.empty()
+        && mFencesFrameInFlight.empty()
+        && "Frame synchronization primitives have already been allocated"
+    );
+
+    // we need as many frame sync primitives as we have command buffers
+    for(std::size_t i { 0 }; i < kMaxFramesInFlight; ++i) {
+        mSemaphoresPresentComplete.push_back({
+            mDeviceLogical, vk::SemaphoreCreateInfo {}
+        });
+        mFencesFrameInFlight.push_back({
+            mDeviceLogical,
+            vk::FenceCreateInfo { vk::FenceCreateFlagBits::eSignaled }
+        });
+    }
+
+    // we need a semaphore to inform us when presentation swap has been finished
+    // for each image in the swap chain
+    for(std::size_t i { 0 }; i < mSwapChainImages.size(); ++i) {
+        mSemaphoresRenderFinish.push_back({
+            mDeviceLogical, vk::SemaphoreCreateInfo{}
+        });
+    }
+}
+
+void VulkanDemoApp::recordCommandBuffer(uint32_t imageIndex)  {
+    auto& commandBuffer { mCommandBuffers[mCurrentFrameIndex] };
     // start recording commands
-    mCommandBuffer.begin({});
+    commandBuffer.begin({});
 
     // tell vulkan what kind of image we'll want to allocate for this
     // rendering pass
     recordImageLayoutTransition(
+        commandBuffer,
         imageIndex,
         vk::ImageLayout::eUndefined,
         vk::ImageLayout::eColorAttachmentOptimal,
@@ -398,12 +504,22 @@ void HelloTriangleApplication::recordCommandBuffer(uint32_t imageIndex)  {
     renderingInfo.pColorAttachments = &attachmentInfo;
 
     // *actually* do rendering
-    mCommandBuffer.beginRendering(renderingInfo);
-    mCommandBuffer.bindPipeline(
+    commandBuffer.beginRendering(renderingInfo);
+    commandBuffer.bindPipeline(
         vk::PipelineBindPoint::eGraphics,
         *mGraphicsPipeline
     );
-    mCommandBuffer.setViewport(0, vk::Viewport(
+    commandBuffer.bindVertexBuffers(
+        0,// offset into the bindings
+        *mVertexBuffer, // array of buffers to bind
+        {0} // byte offset to start of vertex data
+    );
+    commandBuffer.bindIndexBuffer(
+        *mIndexBuffer, // buffer
+        0, // offset to face data for this mesh
+        vk::IndexType::eUint16 // format of each index
+    );
+    commandBuffer.setViewport(0, vk::Viewport(
         0.f,                                         // start x
         0.f,                                         // start y
         static_cast<float>(mSwapChainExtent.width),  // width
@@ -411,20 +527,28 @@ void HelloTriangleApplication::recordCommandBuffer(uint32_t imageIndex)  {
         0.f,                                         // min depth
         1.f                                          // max depth
     ));
-    mCommandBuffer.setScissor(0, vk::Rect2D(
+    commandBuffer.setScissor(0, vk::Rect2D(
         vk::Offset2D(0, 0),
         mSwapChainExtent
     ));
-    mCommandBuffer.draw(
-        3, // no. of vertices
+    commandBuffer.drawIndexed(
+        static_cast<uint32_t>(kIndicesRectangle.size()), // no. of indices
+        1, // no of instances
+        0, // offset of first index in index buffer
+        0, // offset of first vertex in vertex buffer
+        0  // offset of first instance
+    );
+    commandBuffer.draw(
+        static_cast<uint32_t>(kVerticesRectangle.size()), // no. of vertices
         1, // no. of instances
         0, // offset of first vertex
         0  // offset of first instance
     );
-    mCommandBuffer.endRendering();
+    commandBuffer.endRendering();
 
     // optimize image layout for presentation to the screen
     recordImageLayoutTransition(
+        commandBuffer,
         imageIndex,
         vk::ImageLayout::eColorAttachmentOptimal, // src layout
         vk::ImageLayout::ePresentSrcKHR, // dst layout
@@ -435,10 +559,11 @@ void HelloTriangleApplication::recordCommandBuffer(uint32_t imageIndex)  {
     );
 
     // end recording of GPU commands to buffer
-    mCommandBuffer.end();
+    commandBuffer.end();
 }
 
-void HelloTriangleApplication::recordImageLayoutTransition(
+void VulkanDemoApp::recordImageLayoutTransition(
+    vk::raii::CommandBuffer& commandBuffer,
     uint32_t imageIndex,
     vk::ImageLayout oldLayout,
     vk::ImageLayout newLayout,
@@ -468,10 +593,10 @@ void HelloTriangleApplication::recordImageLayoutTransition(
     dependencyInfo.imageMemoryBarrierCount = 1;
     dependencyInfo.pImageMemoryBarriers = &barrier;
 
-    mCommandBuffer.pipelineBarrier2(dependencyInfo);
+    commandBuffer.pipelineBarrier2(dependencyInfo);
 }
 
-void HelloTriangleApplication::pickPhysicalDevice() {
+void VulkanDemoApp::pickPhysicalDevice() {
     const std::vector<const char*> requiredDeviceExtensions {
         vk::KHRSwapchainExtensionName, // ability to present images to the screen
     };
@@ -561,7 +686,7 @@ void HelloTriangleApplication::pickPhysicalDevice() {
     mDevicePhysical = candidates.rbegin()->second;
 }
 
-void HelloTriangleApplication::createLogicalDevice() {
+void VulkanDemoApp::createLogicalDevice() {
     const std::vector<vk::QueueFamilyProperties> queueFamilyProperties {
         mDevicePhysical.getQueueFamilyProperties()
     };
@@ -656,17 +781,17 @@ void HelloTriangleApplication::createLogicalDevice() {
     };
 }
 
-void HelloTriangleApplication::initWindow() {
+void VulkanDemoApp::initWindow() {
     const bool init { SDL_Init(SDL_INIT_VIDEO) };
     assert(init && "Could not initialize SDL3 library");
     mpSDLWindow = SDL_CreateWindow(
-        "Vulkan Triangle",
+        "Vertex Buffers",
         800, 600,
         SDL_WINDOW_VULKAN | SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY
     );
 }
 
-void HelloTriangleApplication::mainLoop() {
+void VulkanDemoApp::mainLoop() {
     bool shouldExit { false };
     while(true) {
         // check if we need to exit, then exit if necessary
@@ -676,6 +801,13 @@ void HelloTriangleApplication::mainLoop() {
                 case SDL_EVENT_QUIT:
                     shouldExit = true;
                     break;
+
+                // inform renderer when resize takes place
+                case SDL_EVENT_DISPLAY_CONTENT_SCALE_CHANGED:
+                case SDL_EVENT_WINDOW_RESIZED:
+                    mFramebufferResized = true;
+                    break;
+
                 default:
                     break;
             }
@@ -691,78 +823,109 @@ void HelloTriangleApplication::mainLoop() {
     mDeviceLogical.waitIdle();
 }
 
-void HelloTriangleApplication::cleanup() {
-    // swap chain destructor causes seg fault (I think) because it's called after
-    // the destruction of its owning Vulkan instance
-    mSwapChainImages.clear();
-    mSwapChain = nullptr;
-
+void VulkanDemoApp::cleanup() {
+    cleanupSwapChain();
     SDL_DestroyWindow(mpSDLWindow);
     SDL_Quit();
 }
 
-void HelloTriangleApplication::drawFrame() {
+void VulkanDemoApp::cleanupSwapChain() {
+    mSwapChainImageViews.clear();
+    mSwapChain = nullptr;
+}
+
+void VulkanDemoApp::drawFrame() {
     // await the signaling of the fence, indicating that the command
     // commands from the last batch of work have been processed, and
     // the buffer can be safely overwritten.
-    const auto fenceResult {
-        mDeviceLogical.waitForFences(*mFenceDrawComplete, vk::True, UINT64_MAX)
-    };
+    const auto fenceResult { mDeviceLogical.waitForFences(
+        *mFencesFrameInFlight[mCurrentFrameIndex],
+        vk::True,
+        UINT64_MAX
+    ) };
     if(fenceResult != vk::Result::eSuccess) {
         throw std::runtime_error("Failed to wait for fence!");
     }
 
+    // acquire the next target image in the swap chain, recreating it if necessary
+    const auto [result, imageIndex] = mSwapChain.acquireNextImage(
+        UINT64_MAX,
+        *mSemaphoresPresentComplete[mCurrentFrameIndex],
+        nullptr
+    );
+
+    // recreate the swapchain only if rendering to the acquired image is simply
+    // not possible
+    if(result == vk::Result::eErrorOutOfDateKHR) {
+        recreateSwapChain();
+        return;
+    }
+
+    // throw an error if we haven't gotten an expected success state
+    if(result != vk::Result::eSuccess && result != vk::Result::eSuboptimalKHR) {
+        assert(
+            (result == vk::Result::eTimeout || result == vk::Result::eNotReady)
+            && "vk::raii::SwapchainKHR::acquireNextImage() returned an unexpected value."
+        );
+        throw std::runtime_error("failed to acquire swap chain image!");
+    }
+
     // reset fence to unsignaled, indicating that it is unsafe for any
     // thread to write to the command buffer for the time being.
-    mDeviceLogical.resetFences(*mFenceDrawComplete);
+    //
+    // delayed until we know for certain we'll be writing to this command buffer,
+    // otherwise we might lock off this command buffer permanently
+    mDeviceLogical.resetFences(*mFencesFrameInFlight[mCurrentFrameIndex]);
 
-    // acquire the next target image in the swap chain, then record our
-    // rendering commands
-    auto [result, imageIndex] = mSwapChain.acquireNextImage(
-        UINT64_MAX, *mSemaphorePresentComplete, nullptr
-    );
+    mCommandBuffers[mCurrentFrameIndex].reset();
     recordCommandBuffer(imageIndex);
 
     // customize queue synchronization and submission.
-    mGraphicsQueue.waitIdle(); // NOTE: for simplicity, wait for queue to be idle before
-                               // submitting
     const vk::PipelineStageFlags waitDestinationStageMask {
         vk::PipelineStageFlagBits::eColorAttachmentOutput
     };
     vk::SubmitInfo submitInfo {};
     submitInfo.waitSemaphoreCount = 1;
-    submitInfo.pWaitSemaphores = &*mSemaphorePresentComplete; // Get wrapped resource
-                                                              // reference, and then
-                                                              // its address.
-    submitInfo.pWaitDstStageMask = &waitDestinationStageMask; // Wait for writing
-                                                              // colors to the image
-                                                              // until last round
-                                                              // is complete.
+    // Get wrapped resource reference, then its address
+    submitInfo.pWaitSemaphores = &*mSemaphoresPresentComplete[mCurrentFrameIndex];
+    // Wait for writing colors to the image until last round is complete
+    submitInfo.pWaitDstStageMask = &waitDestinationStageMask;
     submitInfo.commandBufferCount = 1;
-    submitInfo.pCommandBuffers = &*mCommandBuffer; // Get wrapped resource, then
-                                                   // its address
+    // Get wrapped resource reference, then its address
+    submitInfo.pCommandBuffers = &*mCommandBuffers[mCurrentFrameIndex];
     submitInfo.signalSemaphoreCount = 1;
-    submitInfo.pSignalSemaphores = &*mSemaphoreRenderFinish;
+    submitInfo.pSignalSemaphores = &*mSemaphoresRenderFinish[imageIndex];
 
     // push work to the GPU, signaling the DrawComplete fence once the command
     // buffer becomes available again.
-    mGraphicsQueue.submit(submitInfo, *mFenceDrawComplete);
+    mGraphicsQueue.submit(submitInfo, *mFencesFrameInFlight[mCurrentFrameIndex]);
 
     // set up presentation configuration, controlling how the image eventually
     // shows up on screen
     vk::PresentInfoKHR presentInfoKHR {};
     presentInfoKHR.waitSemaphoreCount = 1;
-    presentInfoKHR.pWaitSemaphores = &*mSemaphoreRenderFinish; // wait for this semaphore
-                                                               // before attempting to
-                                                               // present
+    // wait for this semaphore before attempting to present
+    presentInfoKHR.pWaitSemaphores = &*mSemaphoresRenderFinish[imageIndex];
     presentInfoKHR.swapchainCount = 1;
     presentInfoKHR.pSwapchains = &*mSwapChain;
     presentInfoKHR.pImageIndices = &imageIndex;
 
     const auto presentationSucceeded { mGraphicsQueue.presentKHR(presentInfoKHR) };
+    if(
+        presentationSucceeded == vk::Result::eSuboptimalKHR
+        || presentationSucceeded == vk::Result::eErrorOutOfDateKHR
+        || mFramebufferResized
+    ) {
+        mFramebufferResized = false;
+        recreateSwapChain();
+    } else {
+
+    }
+
+    mCurrentFrameIndex = (1 + mCurrentFrameIndex) % kMaxFramesInFlight;
 }
 
-vk::SurfaceFormatKHR HelloTriangleApplication::ChooseSwapSurfaceFormat(
+vk::SurfaceFormatKHR VulkanDemoApp::ChooseSwapSurfaceFormat(
     const std::vector<vk::SurfaceFormatKHR>& availableFormats
 ) {
     assert(!availableFormats.empty());
@@ -785,7 +948,7 @@ vk::SurfaceFormatKHR HelloTriangleApplication::ChooseSwapSurfaceFormat(
     return desiredFormat;
 }
 
-vk::PresentModeKHR HelloTriangleApplication::ChooseSwapPresentMode(const std::vector<vk::PresentModeKHR>& availableModes) {
+vk::PresentModeKHR VulkanDemoApp::ChooseSwapPresentMode(const std::vector<vk::PresentModeKHR>& availableModes) {
     const auto supportsFIFO {
         std::find(availableModes.cbegin(), availableModes.cend(),
             vk::PresentModeKHR::eFifo
@@ -802,7 +965,7 @@ vk::PresentModeKHR HelloTriangleApplication::ChooseSwapPresentMode(const std::ve
     return supportsMailbox? vk::PresentModeKHR::eMailbox: vk::PresentModeKHR::eFifo;
 }
 
-vk::Extent2D HelloTriangleApplication::chooseSwapExtent(const vk::SurfaceCapabilitiesKHR& capabilities) {
+vk::Extent2D VulkanDemoApp::chooseSwapExtent(const vk::SurfaceCapabilitiesKHR& capabilities) {
     // guard: allow the window manager to set our extent on our behalf, which is the
     // usual case and requires us to do nothing
     constexpr auto undefined { std::numeric_limits<uint32_t>::max() };
@@ -820,7 +983,7 @@ vk::Extent2D HelloTriangleApplication::chooseSwapExtent(const vk::SurfaceCapabil
     };
 }
 
-uint32_t HelloTriangleApplication::ChooseSwapMinImageCount(const vk::SurfaceCapabilitiesKHR& capabilities) {
+uint32_t VulkanDemoApp::ChooseSwapMinImageCount(const vk::SurfaceCapabilitiesKHR& capabilities) {
     auto minImageCount { std::max(3u, capabilities.minImageCount) };
     if(
         (0 < capabilities.maxImageCount)
@@ -831,7 +994,7 @@ uint32_t HelloTriangleApplication::ChooseSwapMinImageCount(const vk::SurfaceCapa
     return minImageCount;
 }
 
-std::vector<char> HelloTriangleApplication::ReadFile(const std::string& filename) {
+std::vector<char> VulkanDemoApp::ReadFile(const std::string& filename) {
     std::ifstream file { filename, std::ios::ate | std::ios::binary };
     if(!file.is_open()) {
         throw std::runtime_error("failed to open file!");
@@ -847,7 +1010,7 @@ std::vector<char> HelloTriangleApplication::ReadFile(const std::string& filename
     return buffer;
 }
 
-vk::raii::ShaderModule HelloTriangleApplication::createShaderModule(const std::vector<char>& code) const {
+vk::raii::ShaderModule VulkanDemoApp::createShaderModule(const std::vector<char>& code) const {
     vk::ShaderModuleCreateInfo createInfo {};
     createInfo.codeSize = code.size();
     // vector's default allocator already makes sure that data satisfies
@@ -855,5 +1018,88 @@ vk::raii::ShaderModule HelloTriangleApplication::createShaderModule(const std::v
     createInfo.pCode = reinterpret_cast<const uint32_t*>(code.data());
 
     return vk::raii::ShaderModule{ mDeviceLogical, createInfo};
+}
+
+uint32_t VulkanDemoApp::findMemoryType(uint32_t typeFilter, vk::MemoryPropertyFlags memPropertyReqs) {
+    const vk::PhysicalDeviceMemoryProperties memProperties {
+        mDevicePhysical.getMemoryProperties()
+    };
+    for(uint32_t i { 0 }; i < memProperties.memoryTypeCount; ++i) {
+        if(
+            // not filtered out by the type filter
+            typeFilter & (1<<i)
+            // discovered properties match those required
+            && (memProperties.memoryTypes[i].propertyFlags & memPropertyReqs)
+        ) {
+            return i;
+        }
+    }
+
+    throw std::runtime_error("Failed to find a suitable memory type!");
+}
+
+std::pair<vk::raii::Buffer, vk::raii::DeviceMemory> VulkanDemoApp::createBuffer(
+    vk::DeviceSize size,
+    vk::BufferUsageFlags usage,
+    vk::MemoryPropertyFlags properties,
+    vk::SharingMode sharingMode
+) {
+    // specify the allocated space, usage of the new buffer
+    vk::BufferCreateInfo bufferInfo {};
+    bufferInfo.size = size;
+    bufferInfo.usage = usage;
+    bufferInfo.sharingMode = sharingMode;
+
+    // create a handle to the buffer
+    vk::raii::Buffer buffer { mDeviceLogical, bufferInfo };
+
+    // allocate memory to it
+    const vk::MemoryRequirements memoryReqs {
+        buffer.getMemoryRequirements()
+    };
+    vk::MemoryAllocateInfo memoryAllocateInfo {};
+    memoryAllocateInfo.allocationSize = memoryReqs.size;
+    memoryAllocateInfo.memoryTypeIndex = findMemoryType(
+        memoryReqs.memoryTypeBits,
+        properties
+    );
+    vk::raii::DeviceMemory bufferMemory { vk::raii::DeviceMemory(mDeviceLogical, memoryAllocateInfo) };
+
+    // associate the allocated memory with the buffer handle
+    buffer.bindMemory(*bufferMemory, 0);
+
+    // move and not copy, to avoid destruction of resources
+    return { std::move(buffer), std::move(bufferMemory) };
+}
+
+void VulkanDemoApp::copyBuffer(
+    vk::raii::Buffer& srcBuffer,
+    vk::raii::Buffer& dstBuffer,
+    vk::DeviceSize size
+) {
+    // define the properties of the command buffer used for performing the copy
+    vk::CommandBufferAllocateInfo allocInfo {};
+    allocInfo.commandPool = mCommandPool;
+    allocInfo.level = vk::CommandBufferLevel::ePrimary;
+    allocInfo.commandBufferCount = 1;
+
+    // create the command buffer and use it
+    vk::raii::CommandBuffer commandBufferCopy {
+        std::move(mDeviceLogical.allocateCommandBuffers(allocInfo).front())
+    };
+
+    // queue copy instructions to a command buffer
+    vk::CommandBufferBeginInfo beginInfo {};
+    beginInfo.flags = vk::CommandBufferUsageFlagBits::eOneTimeSubmit;
+    commandBufferCopy.begin(beginInfo);
+    commandBufferCopy.copyBuffer(*srcBuffer, *dstBuffer, vk::BufferCopy(0, 0, size));
+    commandBufferCopy.end();
+
+    // push commands to graphics queue for execution
+    vk::SubmitInfo submitInfo {};
+    submitInfo.commandBufferCount = 1;
+    submitInfo.pCommandBuffers = &*commandBufferCopy;
+    mGraphicsQueue.submit(submitInfo, nullptr);
+    mGraphicsQueue.waitIdle();
 }
 

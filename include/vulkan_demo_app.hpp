@@ -4,7 +4,13 @@
 #include <SDL3/SDL.h>
 #include <vulkan/vulkan_raii.hpp>
 
-class HelloTriangleApplication {
+/**
+ * @brief The number of frames that can be processed concurrently.
+ *
+ */
+constexpr int kMaxFramesInFlight { 2 };
+
+class VulkanDemoApp {
 public:
 
     /**
@@ -53,6 +59,13 @@ private:
     static uint32_t ChooseSwapMinImageCount(const vk::SurfaceCapabilitiesKHR& capabilities);
 
     /**
+     * @brief Discovers index of memory suitable for use by our application as specified
+     * by the typeFilter.
+     *
+     */
+    uint32_t findMemoryType(uint32_t typeFilter, vk::MemoryPropertyFlags memoryPropertyFlags);
+
+    /**
      * @brief Select the resolution of the swap chain images, usually the resolution of the
      * allocated window in pixels.
      *
@@ -96,6 +109,12 @@ private:
     void cleanup();
 
     /**
+     * @brief Clears swapchain related objects when the active swap chain is discarded.
+     *
+     */
+    void cleanupSwapChain();
+
+    /**
      * @brief Perform rendering commands as necessary per our rendering pipeline.
      *
      * Drawing a frame is comprised of the following steps:
@@ -127,11 +146,19 @@ private:
     void createSwapChain();
 
     /**
+     * @brief Recreates swap chain, necessary for e.g., when the size of the window or
+     * the application's display mode changes.
+     *
+     */
+    void recreateSwapChain();
+
+    /**
      * @brief Retrieves and stores about the best GPU hardware available on this
      * platform.
      *
      */
     void pickPhysicalDevice();
+
 
     /**
      * @brief Creates a logical device exposing the capabilities of the selected
@@ -164,11 +191,23 @@ private:
     void createCommandPool();
 
     /**
+     * @brief Creates a buffer in GPU memory for holding vertex data.
+     *
+     */
+    void createVertexBuffer();
+
+    /**
+     * @brief Creates a buffer in GPU memory for holding vertex index data.
+     *
+     */
+    void createIndexBuffer();
+
+    /**
      * @brief Create the actual buffer on which we'll record the commands we want
      * to send to the GPU.
      *
      */
-    void createCommandBuffer();
+    void createCommandBuffers();
 
     /**
      * @brief Creates a simple wrapper around shader bytecode, to be held onto until
@@ -191,6 +230,8 @@ private:
      * @brief Push command to the command buffer to transition image layout before
      * and after rendering, per specified parameters.
      *
+     * @param commandBuffer The command buffer onto which the layout transition is
+     * to be recorded.
      * @param imageIndex The swap chain image being transitioned
      * @param oldLayout The expected layout of the attachment, before we start rendering
      * @param newLayout The layout to be transitioned to, optimized for some purpose
@@ -200,6 +241,7 @@ private:
      * @param dstStageMask  TODO: research
      */
     void recordImageLayoutTransition(
+        vk::raii::CommandBuffer& commandBuffer,
         uint32_t imageIndex,
         vk::ImageLayout oldLayout,
         vk::ImageLayout newLayout,
@@ -215,6 +257,34 @@ private:
      *
      */
     void createSyncObjects();
+
+    /**
+     * @brief General purpose function for allocating a GPU local or accessible
+     * buffer.
+     *
+     * @param size Size of the buffer in bytes
+     * @param usage Usage of the buffer (e.g., storing vertex data, index data,
+     * uniforms, etc.,)
+     * @param properties Among other things, memory-related features/behaviors this
+     * buffer is expected to use
+     * @param sharingMode Whether this resource is to be shared across queue families
+     */
+    std::pair<vk::raii::Buffer, vk::raii::DeviceMemory> createBuffer(
+        vk::DeviceSize size,
+        vk::BufferUsageFlags usage,
+        vk::MemoryPropertyFlags properties,
+        vk::SharingMode sharingMode=vk::SharingMode::eExclusive
+    );
+
+    /**
+     * @brief Copies the contents of one buffer to another
+     *
+     */
+    void copyBuffer(
+        vk::raii::Buffer& srcBuffer,
+        vk::raii::Buffer& dstBuffer,
+        vk::DeviceSize size
+    );
 
     /**
      * @brief A pointer to some kind of state struct, with wrappers over C-like Vulkan
@@ -330,30 +400,67 @@ private:
     vk::raii::CommandPool mCommandPool { nullptr };
 
     /**
-     * @brief Command buffer on which we'll record our CPU-side GPU commands.
+     * @brief Command buffers on which we'll record our CPU-side GPU commands.
      *
      */
-    vk::raii::CommandBuffer mCommandBuffer { nullptr };
+    std::vector<vk::raii::CommandBuffer> mCommandBuffers {};
 
     /**
-     * @brief Semaphore signaled when presentation command has been executed.
+     * @brief Semaphores signaled when presentation command has been executed.
      *
      */
-    vk::raii::Semaphore mSemaphorePresentComplete { nullptr };
+    std::vector<vk::raii::Semaphore> mSemaphoresPresentComplete {};
 
     /**
      * @brief Semaphore signaled when rendering has been completed (before
      * presentation).
      *
      */
-    vk::raii::Semaphore mSemaphoreRenderFinish { nullptr };
+    std::vector<vk::raii::Semaphore> mSemaphoresRenderFinish {};
 
     /**
-     * @brief Fence to allow host CPU to be suspended until GPU operations
-     * are completed.
+     * @brief Fences to allow host CPU to be suspended until GPU operations
+     * for a single frame are completed.
      *
      */
-    vk::raii::Fence mFenceDrawComplete { nullptr };
+    std::vector<vk::raii::Fence> mFencesFrameInFlight {};
+
+    /**
+     * @brief Handle of the buffer allocated in GPU memory for storing vertex data.
+     *
+     */
+    vk::raii::Buffer mVertexBuffer { nullptr };
+
+    /**
+     * @brief The actually allocated video memory associated with the vertex buffer.
+     *
+     */
+    vk::raii::DeviceMemory mVertexBufferMemory { nullptr };
+
+    /**
+     * @brief Handle of the buffer allocated in GPU memory for storing indices to
+     * vertices, where (usually) every 3 indices define a triangle.
+     *
+     */
+    vk::raii::Buffer mIndexBuffer { nullptr };
+
+    /**
+     * @brief Memory allocated to the index buffer for this application.
+     *
+     */
+    vk::raii::DeviceMemory mIndexBufferMemory { nullptr };
+
+    /**
+     * @brief Index of the frame whose commands should be queued.
+     *
+     */
+    uint32_t mCurrentFrameIndex { 0 };
+
+    /**
+     * @brief Flag set when the window was recently resized.
+     *
+     */
+    bool mFramebufferResized { false };
 };
 
 #endif
