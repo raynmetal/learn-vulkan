@@ -197,6 +197,12 @@ private:
     void createVertexBuffer();
 
     /**
+     * @brief Creates a buffer in GPU memory for holding vertex index data.
+     *
+     */
+    void createIndexBuffer();
+
+    /**
      * @brief Create the actual buffer on which we'll record the commands we want
      * to send to the GPU.
      *
@@ -430,6 +436,19 @@ private:
      *
      */
     vk::raii::DeviceMemory mVertexBufferMemory { nullptr };
+
+    /**
+     * @brief Handle of the buffer allocated in GPU memory for storing indices to
+     * vertices, where (usually) every 3 indices define a triangle.
+     *
+     */
+    vk::raii::Buffer mIndexBuffer { nullptr };
+
+    /**
+     * @brief Memory allocated to the index buffer for this application.
+     *
+     */
+    vk::raii::DeviceMemory mIndexBufferMemory { nullptr };
 
     /**
      * @brief Index of the frame whose commands should be queued.

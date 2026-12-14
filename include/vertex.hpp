@@ -65,7 +65,7 @@ struct Vertex {
  * @brief 3 vertices representing a single triangle in clockwise winding.
  *
  */
-constexpr std::array<Vertex, 3> kVerticesTriangle { {
+constexpr std::array<Vertex, 3> kVerticesTriangle {{
     { // top
         .mPosition { 0.f, -.5f },
         .mColor { 1.f, 0.f, 0.f }
@@ -78,6 +78,33 @@ constexpr std::array<Vertex, 3> kVerticesTriangle { {
         .mPosition { -.5f, .5f },
         .mColor { 0.f, 0.f, 1.f }
     },
-} };
+}};
 
+/**
+ * @brief 4 vertices representing the corners of a rectangle
+ *
+ */
+constexpr std::array<Vertex, 4> kVerticesRectangle {{
+    { // top-left
+        .mPosition { -.5f, -.5f},
+        .mColor { 1.f, 0.f, 0.f },
+    },
+    { // bottom-left
+        .mPosition { .5f, -.5f},
+        .mColor { 0.f, 1.f, 0.f },
+    },
+    { // bottom-right
+        .mPosition { .5f, .5f },
+        .mColor { 0.f, 0.f, 1.f },
+    },
+    { // top-right
+        .mPosition { -.5f, .5f },
+        .mColor { 1.f, 1.f, 1.f },
+    },
+}};
+
+constexpr std::array<uint16_t, 6> kIndicesRectangle {
+    0, 1, 2, // face - 1
+    2, 3, 0, // face - 2
+};
 

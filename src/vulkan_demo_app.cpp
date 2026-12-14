@@ -34,13 +34,14 @@ void VulkanDemoApp::initVulkan() {
     createGraphicsPipeline();
     createCommandPool();
     createVertexBuffer();
+    createIndexBuffer();
     createCommandBuffers();
     createSyncObjects();
 }
 
 void VulkanDemoApp::createVulkanInstance() {
     constexpr vk::ApplicationInfo appInfo {
-        "Hello Triangle", // application name
+        "Vertex Buffers", // application name
         VK_MAKE_VERSION(1, 0, 0), // application version
         "No Engine", // engine name
         VK_MAKE_VERSION(1, 0, 0), // engine version
@@ -357,7 +358,7 @@ void VulkanDemoApp::createCommandBuffers() {
 void VulkanDemoApp::createVertexBuffer() {
     // create buffer and buffer memory for transferring vertex data
     const vk::DeviceSize bufferSize {
-        sizeof(kVerticesTriangle[0]) * kVerticesTriangle.size()
+        sizeof(kVerticesRectangle[0]) * kVerticesRectangle.size()
     };
     auto [stagingBuffer, stagingBufferMemory] = createBuffer(
         bufferSize,
@@ -377,7 +378,7 @@ void VulkanDemoApp::createVertexBuffer() {
     );
 
     // copy over our triangle vertex data to this GPU accessible memory
-    memcpy(dataStaging, kVerticesTriangle.data(), bufferSize);
+    memcpy(dataStaging, kVerticesRectangle.data(), bufferSize);
 
     // free this region of CPU memory
     //
@@ -399,6 +400,35 @@ void VulkanDemoApp::createVertexBuffer() {
     );
 
     copyBuffer(stagingBuffer, mVertexBuffer, bufferSize);
+}
+
+void VulkanDemoApp::createIndexBuffer() {
+    const vk::DeviceSize bufferSize {
+        sizeof(kIndicesRectangle[0]) * kIndicesRectangle.size()
+    };
+    auto [stagingBuffer, stagingBufferMemory] = createBuffer (
+        bufferSize,
+        vk::BufferUsageFlagBits::eTransferSrc,
+        (
+            vk::MemoryPropertyFlagBits::eHostVisible
+            | vk::MemoryPropertyFlagBits::eHostCoherent
+        )
+    );
+
+    void* data { stagingBufferMemory.mapMemory(0, bufferSize) };
+    memcpy(data, kIndicesRectangle.data(), static_cast<std::size_t>(bufferSize));
+    stagingBufferMemory.unmapMemory();
+
+    std::tie(mIndexBuffer, mIndexBufferMemory) = createBuffer(
+        bufferSize,
+        (
+            vk::BufferUsageFlagBits::eIndexBuffer
+            | vk::BufferUsageFlagBits::eTransferDst
+        ),
+        vk::MemoryPropertyFlagBits::eDeviceLocal
+    );
+
+    copyBuffer(stagingBuffer, mIndexBuffer, bufferSize);
 }
 
 void VulkanDemoApp::createSyncObjects() {
@@ -484,6 +514,11 @@ void VulkanDemoApp::recordCommandBuffer(uint32_t imageIndex)  {
         *mVertexBuffer, // array of buffers to bind
         {0} // byte offset to start of vertex data
     );
+    commandBuffer.bindIndexBuffer(
+        *mIndexBuffer, // buffer
+        0, // offset to face data for this mesh
+        vk::IndexType::eUint16 // format of each index
+    );
     commandBuffer.setViewport(0, vk::Viewport(
         0.f,                                         // start x
         0.f,                                         // start y
@@ -496,8 +531,15 @@ void VulkanDemoApp::recordCommandBuffer(uint32_t imageIndex)  {
         vk::Offset2D(0, 0),
         mSwapChainExtent
     ));
+    commandBuffer.drawIndexed(
+        static_cast<uint32_t>(kIndicesRectangle.size()), // no. of indices
+        1, // no of instances
+        0, // offset of first index in index buffer
+        0, // offset of first vertex in vertex buffer
+        0  // offset of first instance
+    );
     commandBuffer.draw(
-        static_cast<uint32_t>(kVerticesTriangle.size()), // no. of vertices
+        static_cast<uint32_t>(kVerticesRectangle.size()), // no. of vertices
         1, // no. of instances
         0, // offset of first vertex
         0  // offset of first instance
@@ -743,7 +785,7 @@ void VulkanDemoApp::initWindow() {
     const bool init { SDL_Init(SDL_INIT_VIDEO) };
     assert(init && "Could not initialize SDL3 library");
     mpSDLWindow = SDL_CreateWindow(
-        "Vulkan Triangle",
+        "Vertex Buffers",
         800, 600,
         SDL_WINDOW_VULKAN | SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY
     );
@@ -1031,7 +1073,9 @@ std::pair<vk::raii::Buffer, vk::raii::DeviceMemory> VulkanDemoApp::createBuffer(
 }
 
 void VulkanDemoApp::copyBuffer(
-    vk::raii::Buffer& srcBuffer, vk::raii::Buffer& dstBuffer, vk::DeviceSize size
+    vk::raii::Buffer& srcBuffer,
+    vk::raii::Buffer& dstBuffer,
+    vk::DeviceSize size
 ) {
     // define the properties of the command buffer used for performing the copy
     vk::CommandBufferAllocateInfo allocInfo {};
