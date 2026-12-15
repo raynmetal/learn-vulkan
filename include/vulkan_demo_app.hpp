@@ -1,5 +1,5 @@
-#ifndef MYVULKANTRIANGLEAPP_H
-#define MYVULKANTRIANGLEAPP_H
+#ifndef MYVULKANDEMOAPP_H
+#define MYVULKANDEMOAPP_H
 
 #include <SDL3/SDL.h>
 #include <vulkan/vulkan_raii.hpp>
@@ -176,6 +176,13 @@ private:
     void createImageViews();
 
     /**
+     * @brief Defines the layout of global variables in their corresponding buffer
+     * as required by the graphics pipeline.
+     *
+     */
+    void createDescriptorSetLayout();
+
+    /**
      * @brief Creates the configuration of state required to perform a particular
      * rendering/compute operation, including shader programs, blend rules, activation
      * or deactivation of different GPU pipeline stages, and so on.
@@ -201,6 +208,13 @@ private:
      *
      */
     void createIndexBuffer();
+
+    /**
+     * @brief Creates a Vulkan handle to our uniform buffers, allocates memory to them,
+     * and describes their in-memory layout.
+     *
+     */
+    void createUniformBuffers();
 
     /**
      * @brief Create the actual buffer on which we'll record the commands we want
@@ -250,6 +264,13 @@ private:
         vk::PipelineStageFlags2 srcStageMask,
         vk::PipelineStageFlags2 dstStageMask
     );
+
+    /**
+     * @brief Updates the uniform data held by a particular command queue, whose
+     * index is the same as the index of this frame.
+     *
+     */
+    void updateUniformBuffer(uint32_t frameIndex);
 
     /**
      * @brief Creates semaphores and fences used to sync GPU-GPU and GPU-CPU
@@ -386,6 +407,13 @@ private:
     vk::Extent2D mSwapChainExtent {};
 
     /**
+     * @brief Contains a description of the overall size, usage, access for the buffer
+     * referred to by this.
+     *
+     */
+    vk::raii::DescriptorSetLayout mDescriptorSetLayout { nullptr };
+
+    /**
      * @brief Holds layout for uniform data, set by the application for the graphics
      * pipeline at the time of rendering.
      *
@@ -449,6 +477,26 @@ private:
      *
      */
     vk::raii::DeviceMemory mIndexBufferMemory { nullptr };
+
+    /**
+     * @brief Handles to uniform buffers, one per possible frame-in-flight.
+     *
+     */
+    std::vector<vk::raii::Buffer> mUniformBuffers {};
+
+    /**
+     * @brief Memory allocated to our uniform buffers, one per frame-in-flight, with
+     * coherence between CPU and GPU memory.
+     *
+     */
+    std::vector<vk::raii::DeviceMemory> mUniformBuffersMemory {};
+
+    /**
+     * @brief List of raw pointers, each corresponding to the CPU-side mapped memory
+     * for a single uniform buffer.
+     *
+     */
+    std::vector<void *> mUniformBuffersMapped {};
 
     /**
      * @brief Index of the frame whose commands should be queued.

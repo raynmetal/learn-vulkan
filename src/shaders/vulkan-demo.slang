@@ -22,6 +22,33 @@ struct VSInput {
 };
 
 /**
+ * @brief Struct representing global model-view-projection matrices.
+ *
+ */
+struct UModelViewProjection {
+    /**
+     * @brief Operation transforming vertex model-local coordinates -> world-space
+     * coordinates.
+     *
+     */
+    float4x4 model;
+
+    /**
+     * @brief Operation transforming vertex world-space coordinates -> camera-relative
+     * coordinates.
+     *
+     */
+    float4x4 view;
+
+    /**
+     * @brief Operation transforming camera-relative coordinates to camera's clip-space
+     * coordinates.
+     *
+     */
+    float4x4 projection;
+};
+
+/**
  * @brief Struct for vertex shader output or fragment shader input data.
  *
  */
@@ -47,6 +74,12 @@ struct VertexOutput {
 };
 
 /**
+ * @brief Global containing model, view, and projection matrices.
+ *
+ */
+ConstantBuffer<UModelViewProjection> uModelViewProjection;
+
+/**
  * @brief Simple vertex shader that passes on input positions and colors as-is to
  * the rasterizer.
  *
@@ -55,7 +88,13 @@ struct VertexOutput {
 VertexOutput vertMain(VSInput input) {
     VertexOutput output;
 
-    output.position = float4(input.inPosition, 0.0, 1.0);
+    output.position = mul(
+        uModelViewProjection.projection, mul(
+            uModelViewProjection.view, mul(
+                uModelViewProjection.model, float4(input.inPosition, 0.0, 1.0)
+            )
+        )
+    );
     output.color = input.inColor;
 
     return output;

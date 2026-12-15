@@ -1,3 +1,6 @@
+#ifndef MYVERTEX_HPP
+#define MYVERTEX_HPP
+
 #include <array>
 
 #include <vulkan/vulkan_raii.hpp>
@@ -108,3 +111,4 @@ constexpr std::array<uint16_t, 6> kIndicesRectangle {
     2, 3, 0, // face - 2
 };
 
+#endif
