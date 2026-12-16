@@ -42,6 +42,8 @@ void VulkanDemoApp::initVulkan() {
     createVertexBuffer();
     createIndexBuffer();
     createUniformBuffers();
+    createDescriptorPool();
+    createDescriptorSets();
     createCommandBuffers();
     createSyncObjects();
 }
@@ -281,8 +283,7 @@ void VulkanDemoApp::createGraphicsPipeline()  {
     rasterizationState.rasterizerDiscardEnable = vk::False;
     rasterizationState.polygonMode = vk::PolygonMode::eFill;
     rasterizationState.cullMode = vk::CullModeFlagBits::eBack;
-    // shouldn't this be counter-clockwise?
-    rasterizationState.frontFace = vk::FrontFace::eClockwise;
+    rasterizationState.frontFace = vk::FrontFace::eCounterClockwise;
     rasterizationState.depthBiasEnable = vk::False;
     rasterizationState.lineWidth = 1.f;
 
@@ -475,6 +476,57 @@ void VulkanDemoApp::createUniformBuffers() {
     }
 }
 
+void VulkanDemoApp::createDescriptorPool() {
+    // which descriptor types our sets will contain, and how many
+    vk::DescriptorPoolSize poolSize {};
+    poolSize.type = vk::DescriptorType::eUniformBuffer;
+    // we're allocating one descriptor per frame
+    poolSize.descriptorCount = kMaxFramesInFlight;
+
+    vk::DescriptorPoolCreateInfo poolInfo {};
+    // whether  or not individual descriptor sets can be freed
+    poolInfo.flags = vk::DescriptorPoolCreateFlagBits::eFreeDescriptorSet;
+    poolInfo.maxSets = kMaxFramesInFlight;
+    poolInfo.poolSizeCount = 1;
+    poolInfo.pPoolSizes = &poolSize;
+
+    mDescriptorPool = vk::raii::DescriptorPool { mDeviceLogical, poolInfo };
+}
+
+void VulkanDemoApp::createDescriptorSets() {
+    // specify that we want to create one descriptor set per frame in flight
+    const std::vector<vk::DescriptorSetLayout> layouts {
+        kMaxFramesInFlight, *mDescriptorSetLayout
+    };
+    vk::DescriptorSetAllocateInfo allocateInfo {};
+    allocateInfo.descriptorPool = mDescriptorPool;
+    allocateInfo.descriptorSetCount = layouts.size();
+    allocateInfo.pSetLayouts = layouts.data();
+
+    // allocate sets, then configure each descriptor within each set
+    mDescriptorSets = mDeviceLogical.allocateDescriptorSets(allocateInfo);
+    for(std::size_t i { 0 }; i < kMaxFramesInFlight; ++i) {
+        vk::DescriptorBufferInfo bufferInfo {};
+        bufferInfo.buffer = mUniformBuffers[i]; // which uniform buffer this descriptor
+                                                // relates to
+        bufferInfo.offset = 0;
+        bufferInfo.range = sizeof(ModelViewProjection);
+
+        // we configure the set by calling `vk::raii::Device::updateDescriptorSets`,
+        // giving `vk::WriteDescriptorSet` as argument
+        vk::WriteDescriptorSet descriptorWrite {};
+        descriptorWrite.dstSet = mDescriptorSets[i];
+        descriptorWrite.dstBinding = 0;
+        descriptorWrite.dstArrayElement = 0;
+        descriptorWrite.descriptorCount = 1;
+        descriptorWrite.descriptorType = vk::DescriptorType::eUniformBuffer;
+        descriptorWrite.pBufferInfo = &bufferInfo;
+
+        // make the device update our descriptor sets
+        mDeviceLogical.updateDescriptorSets(descriptorWrite, {});
+    }
+}
+
 void VulkanDemoApp::createSyncObjects() {
     assert(
         mSemaphoresPresentComplete.empty()
@@ -505,6 +557,7 @@ void VulkanDemoApp::createSyncObjects() {
 
 void VulkanDemoApp::recordCommandBuffer(uint32_t imageIndex)  {
     auto& commandBuffer { mCommandBuffers[mCurrentFrameIndex] };
+    auto& descriptorSet { mDescriptorSets[mCurrentFrameIndex] };
     // start recording commands
     commandBuffer.begin({});
 
@@ -575,6 +628,18 @@ void VulkanDemoApp::recordCommandBuffer(uint32_t imageIndex)  {
         vk::Offset2D(0, 0),
         mSwapChainExtent
     ));
+    commandBuffer.bindDescriptorSets(
+        vk::PipelineBindPoint::eGraphics, // descriptor sets are usable beyond graphics
+                                          // pipelines.
+                                          //
+        mPipelineLayout,                  // layout that the descriptors are based on
+                                          //
+        0,                                // index of the first descriptor set
+                                          //
+        *descriptorSet,                   // array containing descriptor sets to bind
+                                          //
+        nullptr                           // array of offsets to dynamic descriptors(?)
+    );
     commandBuffer.drawIndexed(
         static_cast<uint32_t>(kIndicesRectangle.size()), // no. of indices
         1, // no of instances

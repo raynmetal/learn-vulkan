@@ -13,6 +13,9 @@
  * glm matrices are binary compatible with the format expected in the shader, and so
  * they're used to represent each transform.
  *
+ * `alignas` specifiers are used explicitly here so as to meet [Vulkan's alignment
+ * requirements.](https://docs.vulkan.org/spec/latest/chapters/interfaces.html#interfaces-resources-layout)
+ *
  */
 struct ModelViewProjection {
     /**
@@ -20,7 +23,7 @@ struct ModelViewProjection {
      * to their world-space coordinates.
      *
      */
-    glm::mat4 mModel {};
+    alignas(16) glm::mat4 mModel {};
 
     /**
      * @brief Matrix transforming vertices from their world-space coordinates to
@@ -31,7 +34,7 @@ struct ModelViewProjection {
      * -Z direction.
      *
      */
-    glm::mat4 mView {};
+    alignas(16) glm::mat4 mView {};
 
     /**
      * @brief Matrix transforming vertices from their camera-relative coordinates to
@@ -43,7 +46,7 @@ struct ModelViewProjection {
      * projection, _X_, _Y_ Є [-1, 1], and _Z_ Є [0, 1].
      *
      */
-    glm::mat4 mProjection {};
+    alignas(16) glm::mat4 mProjection {};
 };
 
 #endif

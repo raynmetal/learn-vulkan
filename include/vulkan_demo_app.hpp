@@ -176,8 +176,8 @@ private:
     void createImageViews();
 
     /**
-     * @brief Defines the layout of global variables in their corresponding buffer
-     * as required by the graphics pipeline.
+     * @brief Creates a descriptor set layout, which describes the kind of descriptors that
+     * can be bound.
      *
      */
     void createDescriptorSetLayout();
@@ -215,6 +215,18 @@ private:
      *
      */
     void createUniformBuffers();
+
+    /**
+     * @brief Creates a descriptor pool, from which a descriptor set may be allocated.
+     *
+     */
+    void createDescriptorPool();
+
+    /**
+     * @brief Allocates a descriptor set using a descriptor pool.
+     *
+     */
+    void createDescriptorSets();
 
     /**
      * @brief Create the actual buffer on which we'll record the commands we want
@@ -407,8 +419,12 @@ private:
     vk::Extent2D mSwapChainExtent {};
 
     /**
-     * @brief Contains a description of the overall size, usage, access for the buffer
-     * referred to by this.
+     * @brief Contains a description of the kinds of descriptors that will be bound to
+     * some shader.
+     *
+     * A "descriptor" here maps to something like a global variable in the shader.  The
+     * layout provides the binding for a descriptor, similar to how attribute locations
+     * for vertex shader input is specified.
      *
      */
     vk::raii::DescriptorSetLayout mDescriptorSetLayout { nullptr };
@@ -426,6 +442,19 @@ private:
      *
      */
     vk::raii::CommandPool mCommandPool { nullptr };
+
+    /**
+     * @brief The overall memory reserved on the GPU, from which individual
+     * descriptor sets, descriptors, may be allocated.
+     *
+     */
+    vk::raii::DescriptorPool mDescriptorPool { nullptr };
+
+    /**
+     * @brief Holds handles to any descriptor sets allocated by the application.
+     *
+     */
+    std::vector<vk::raii::DescriptorSet> mDescriptorSets {};
 
     /**
      * @brief Command buffers on which we'll record our CPU-side GPU commands.
