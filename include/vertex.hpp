@@ -1,3 +1,6 @@
+#ifndef MYVERTEX_HPP
+#define MYVERTEX_HPP
+
 #include <array>
 
 #include <vulkan/vulkan_raii.hpp>
@@ -6,19 +9,22 @@
 /**
  * @brief Data representing a single 2D colored vertex.
  *
+ * Explicit `alignas` specifiers help avoid mismatch between GPU-side and CPU-side
+ * versions of the same structure.
+ *
  */
 struct Vertex {
     /**
      * @brief The position of the vertex.
      *
      */
-    glm::vec2 mPosition {};
+    alignas(8) glm::vec2 mPosition {};
 
     /**
      * @brief The color of the vertex.
      *
      */
-    glm::vec3 mColor {};
+    alignas(16) glm::vec3 mColor {};
 
     /**
      * @brief Returns a description of the array(s) on which vertex data will be
@@ -108,3 +114,4 @@ constexpr std::array<uint16_t, 6> kIndicesRectangle {
     2, 3, 0, // face - 2
 };
 
+#endif

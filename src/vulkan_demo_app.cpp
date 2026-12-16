@@ -4,6 +4,7 @@
 #include <map>
 #include <string>
 #include <limits>
+#include <chrono>
 #include <algorithm>
 
 #include <SDL3/SDL.h>
@@ -12,7 +13,11 @@
 #define VULKAN_HPP_HANDLE_ERROR_OUT_OF_DATE_AS_SUCCESS
 #include <vulkan/vulkan_raii.hpp>
 
+#include <glm/glm.hpp>
+#include <glm/gtc/matrix_transform.hpp>
+
 #include "vertex.hpp"
+#include "model_view_projection.hpp"
 
 #include "vulkan_demo_app.hpp"
 
@@ -31,10 +36,14 @@ void VulkanDemoApp::initVulkan() {
     createLogicalDevice();
     createSwapChain();
     createImageViews();
+    createDescriptorSetLayout();
     createGraphicsPipeline();
     createCommandPool();
     createVertexBuffer();
     createIndexBuffer();
+    createUniformBuffers();
+    createDescriptorPool();
+    createDescriptorSets();
     createCommandBuffers();
     createSyncObjects();
 }
@@ -195,6 +204,22 @@ void VulkanDemoApp::createImageViews() {
     }
 }
 
+void VulkanDemoApp::createDescriptorSetLayout() {
+    vk::DescriptorSetLayoutBinding mvpLayoutBinding {};
+    mvpLayoutBinding.binding = 0;
+    mvpLayoutBinding.descriptorType = vk::DescriptorType::eUniformBuffer;
+    mvpLayoutBinding.descriptorCount = 1; // used in case array of uniforms is being
+                                          // described
+    mvpLayoutBinding.stageFlags = vk::ShaderStageFlagBits::eVertex; // the stages in
+                                                                    // which this uniform
+                                                                    // will be referenced
+
+    vk::DescriptorSetLayoutCreateInfo layoutInfo {};
+    layoutInfo.bindingCount = 1;
+    layoutInfo.pBindings = &mvpLayoutBinding;
+    mDescriptorSetLayout = vk::raii::DescriptorSetLayout { mDeviceLogical, layoutInfo };
+}
+
 void VulkanDemoApp::createGraphicsPipeline()  {
     // create a wrapper over shader source code defined in spir-v, essentially
     // a library of shader functions and variables
@@ -258,8 +283,7 @@ void VulkanDemoApp::createGraphicsPipeline()  {
     rasterizationState.rasterizerDiscardEnable = vk::False;
     rasterizationState.polygonMode = vk::PolygonMode::eFill;
     rasterizationState.cullMode = vk::CullModeFlagBits::eBack;
-    // shouldn't this be counter-clockwise?
-    rasterizationState.frontFace = vk::FrontFace::eClockwise;
+    rasterizationState.frontFace = vk::FrontFace::eCounterClockwise;
     rasterizationState.depthBiasEnable = vk::False;
     rasterizationState.lineWidth = 1.f;
 
@@ -285,7 +309,8 @@ void VulkanDemoApp::createGraphicsPipeline()  {
 
     // set up storage for uniforms associated with this graphics pipeline
     vk::PipelineLayoutCreateInfo pipelineLayoutInfo {};
-    pipelineLayoutInfo.setLayoutCount = 0;
+    pipelineLayoutInfo.setLayoutCount = 1;
+    pipelineLayoutInfo.pSetLayouts = &*mDescriptorSetLayout;
     pipelineLayoutInfo.pushConstantRangeCount = 0;
     mPipelineLayout = vk::raii::PipelineLayout{
         mDeviceLogical, pipelineLayoutInfo
@@ -431,6 +456,77 @@ void VulkanDemoApp::createIndexBuffer() {
     copyBuffer(stagingBuffer, mIndexBuffer, bufferSize);
 }
 
+void VulkanDemoApp::createUniformBuffers() {
+    // create one uniform buffer per expected frame-in-flight
+    for(std::size_t i { 0 }; i < kMaxFramesInFlight; ++i) {
+        const vk::DeviceSize bufferSize { sizeof(ModelViewProjection) };
+        auto [buffer, bufferMem] = createBuffer(
+            bufferSize,
+            vk::BufferUsageFlagBits::eUniformBuffer,
+            (
+                vk::MemoryPropertyFlagBits::eHostVisible
+                | vk::MemoryPropertyFlagBits::eHostCoherent
+            )
+        );
+        mUniformBuffers.emplace_back(std::move(buffer));
+        mUniformBuffersMemory.emplace_back(std::move(bufferMem));
+        mUniformBuffersMapped.emplace_back(
+            mUniformBuffersMemory.back().mapMemory(0, bufferSize)
+        );
+    }
+}
+
+void VulkanDemoApp::createDescriptorPool() {
+    // which descriptor types our sets will contain, and how many
+    vk::DescriptorPoolSize poolSize {};
+    poolSize.type = vk::DescriptorType::eUniformBuffer;
+    // we're allocating one descriptor per frame
+    poolSize.descriptorCount = kMaxFramesInFlight;
+
+    vk::DescriptorPoolCreateInfo poolInfo {};
+    // whether  or not individual descriptor sets can be freed
+    poolInfo.flags = vk::DescriptorPoolCreateFlagBits::eFreeDescriptorSet;
+    poolInfo.maxSets = kMaxFramesInFlight;
+    poolInfo.poolSizeCount = 1;
+    poolInfo.pPoolSizes = &poolSize;
+
+    mDescriptorPool = vk::raii::DescriptorPool { mDeviceLogical, poolInfo };
+}
+
+void VulkanDemoApp::createDescriptorSets() {
+    // specify that we want to create one descriptor set per frame in flight
+    const std::vector<vk::DescriptorSetLayout> layouts {
+        kMaxFramesInFlight, *mDescriptorSetLayout
+    };
+    vk::DescriptorSetAllocateInfo allocateInfo {};
+    allocateInfo.descriptorPool = mDescriptorPool;
+    allocateInfo.descriptorSetCount = layouts.size();
+    allocateInfo.pSetLayouts = layouts.data();
+
+    // allocate sets, then configure each descriptor within each set
+    mDescriptorSets = mDeviceLogical.allocateDescriptorSets(allocateInfo);
+    for(std::size_t i { 0 }; i < kMaxFramesInFlight; ++i) {
+        vk::DescriptorBufferInfo bufferInfo {};
+        bufferInfo.buffer = mUniformBuffers[i]; // which uniform buffer this descriptor
+                                                // relates to
+        bufferInfo.offset = 0;
+        bufferInfo.range = sizeof(ModelViewProjection);
+
+        // we configure the set by calling `vk::raii::Device::updateDescriptorSets`,
+        // giving `vk::WriteDescriptorSet` as argument
+        vk::WriteDescriptorSet descriptorWrite {};
+        descriptorWrite.dstSet = mDescriptorSets[i];
+        descriptorWrite.dstBinding = 0;
+        descriptorWrite.dstArrayElement = 0;
+        descriptorWrite.descriptorCount = 1;
+        descriptorWrite.descriptorType = vk::DescriptorType::eUniformBuffer;
+        descriptorWrite.pBufferInfo = &bufferInfo;
+
+        // make the device update our descriptor sets
+        mDeviceLogical.updateDescriptorSets(descriptorWrite, {});
+    }
+}
+
 void VulkanDemoApp::createSyncObjects() {
     assert(
         mSemaphoresPresentComplete.empty()
@@ -461,6 +557,7 @@ void VulkanDemoApp::createSyncObjects() {
 
 void VulkanDemoApp::recordCommandBuffer(uint32_t imageIndex)  {
     auto& commandBuffer { mCommandBuffers[mCurrentFrameIndex] };
+    auto& descriptorSet { mDescriptorSets[mCurrentFrameIndex] };
     // start recording commands
     commandBuffer.begin({});
 
@@ -520,17 +617,29 @@ void VulkanDemoApp::recordCommandBuffer(uint32_t imageIndex)  {
         vk::IndexType::eUint16 // format of each index
     );
     commandBuffer.setViewport(0, vk::Viewport(
-        0.f,                                         // start x
-        0.f,                                         // start y
-        static_cast<float>(mSwapChainExtent.width),  // width
-        static_cast<float>(mSwapChainExtent.height), // height
-        0.f,                                         // min depth
-        1.f                                          // max depth
+        0.f,                                          // start x
+        static_cast<float>(mSwapChainExtent.height),  // start y
+        static_cast<float>(mSwapChainExtent.width),   // width
+        -static_cast<float>(mSwapChainExtent.height), // height
+        0.f,                                          // min depth
+        1.f                                           // max depth
     ));
     commandBuffer.setScissor(0, vk::Rect2D(
         vk::Offset2D(0, 0),
         mSwapChainExtent
     ));
+    commandBuffer.bindDescriptorSets(
+        vk::PipelineBindPoint::eGraphics, // descriptor sets are usable beyond graphics
+                                          // pipelines.
+                                          //
+        mPipelineLayout,                  // layout that the descriptors are based on
+                                          //
+        0,                                // index of the first descriptor set
+                                          //
+        *descriptorSet,                   // array containing descriptor sets to bind
+                                          //
+        nullptr                           // array of offsets to dynamic descriptors(?)
+    );
     commandBuffer.drawIndexed(
         static_cast<uint32_t>(kIndicesRectangle.size()), // no. of indices
         1, // no of instances
@@ -594,6 +703,52 @@ void VulkanDemoApp::recordImageLayoutTransition(
     dependencyInfo.pImageMemoryBarriers = &barrier;
 
     commandBuffer.pipelineBarrier2(dependencyInfo);
+}
+
+void VulkanDemoApp::updateUniformBuffer(uint32_t currentFrame) {
+    // measure how much time has elapsed since the start of the application
+    static const auto startTime {
+        std::chrono::high_resolution_clock::now()
+    };
+    const auto currentTime { std::chrono::high_resolution_clock::now() };
+    const float elapsedTimeSecs {
+        std::chrono::duration<float, std::chrono::seconds::period>(
+            currentTime - startTime
+        ).count()
+    };
+
+    // prepare a new MVP object for the current time
+    const ModelViewProjection modelViewProjection {
+        // rotate model by how much time has elapsed thus far
+        .mModel { glm::rotate(
+            glm::mat4 { 1.f },                    // base transform
+            elapsedTimeSecs * glm::radians(90.f), // rotation (in radians)
+            glm::vec3 { 0.f, 1.f, 0.f }           // rotation axis (Y)
+        ) },
+
+        // position camera diagonally above triangle, pointing at its center
+        .mView { glm::lookAt(
+            glm::vec3 { 2.f, 2.f, 2.f }, // camera position
+            glm::vec3 { 0.f, 0.f, 0.f }, // target
+            glm::vec3 { 0.f, 1.f, 0.f }  // up axis
+        ) },
+
+        // use rectilinear/frustum projection
+        .mProjection { glm::perspective(
+            glm::radians(45.f),                                 // FOV
+            static_cast<float>(mSwapChainExtent.width)
+                / static_cast<float>(mSwapChainExtent.height),  // aspect ratio
+            0.1f,                                               // near plane
+            10.f                                                // far plane
+        ) },
+    };
+
+    // copy over our newly prepared MVP to this frame's uniform buffer
+    memcpy(
+        mUniformBuffersMapped[currentFrame],
+        &modelViewProjection,
+        sizeof(modelViewProjection)
+    );
 }
 
 void VulkanDemoApp::pickPhysicalDevice() {
@@ -877,7 +1032,9 @@ void VulkanDemoApp::drawFrame() {
     // otherwise we might lock off this command buffer permanently
     mDeviceLogical.resetFences(*mFencesFrameInFlight[mCurrentFrameIndex]);
 
+    // update current frame info and queue rendering commands
     mCommandBuffers[mCurrentFrameIndex].reset();
+    updateUniformBuffer(mCurrentFrameIndex);
     recordCommandBuffer(imageIndex);
 
     // customize queue synchronization and submission.
