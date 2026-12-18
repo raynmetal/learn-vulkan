@@ -1,5 +1,5 @@
 function(add_slang_shaders TARGET_NAME SUBDIR)
-    # The actual shader files are specified after the target name
+    # The actual shader files are specified after the subdirectory
     set(SHADER_SOURCE_FILES ${ARGN})
 
     # Validate that source files argument is present

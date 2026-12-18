@@ -198,6 +198,12 @@ private:
     void createCommandPool();
 
     /**
+     * @brief Loads a texture from an image file, pushes it to a buffer on the GPU.
+     *
+     */
+    void createTextureImage();
+
+    /**
      * @brief Creates a buffer in GPU memory for holding vertex data.
      *
      */
