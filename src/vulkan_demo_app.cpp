@@ -9,6 +9,7 @@
 
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_vulkan.h>
+#include <SDL3_image/SDL_image.h>
 
 #define VULKAN_HPP_HANDLE_ERROR_OUT_OF_DATE_AS_SUCCESS
 #include <vulkan/vulkan_raii.hpp>
@@ -378,6 +379,9 @@ void VulkanDemoApp::createCommandBuffers() {
     allocInfo.commandBufferCount = kMaxFramesInFlight;
 
     mCommandBuffers = vk::raii::CommandBuffers { mDeviceLogical, allocInfo };
+}
+
+void VulkanDemoApp::createTextureImage() {
 }
 
 void VulkanDemoApp::createVertexBuffer() {
