@@ -40,6 +40,7 @@ void VulkanDemoApp::initVulkan() {
     createDescriptorSetLayout();
     createGraphicsPipeline();
     createCommandPool();
+    createTextureImage();
     createVertexBuffer();
     createIndexBuffer();
     createUniformBuffers();
@@ -382,6 +383,18 @@ void VulkanDemoApp::createCommandBuffers() {
 }
 
 void VulkanDemoApp::createTextureImage() {
+    SDL_Surface* pixels { IMG_Load("resources/textures/statue.jpg") };
+    if(!pixels) {
+        throw std::runtime_error("Failed to load texture image!");
+    }
+
+    SDL_ConvertSurfaceAndColorspace(pixels,
+        SDL_PIXELFORMAT_RGBA32,
+        nullptr,
+        SDL_Colorspace::SDL_COLORSPACE_SRGB,
+        0
+    );
+    const vk::DeviceSize imageSize { pixels->w * pixels->h * 4u };
 }
 
 void VulkanDemoApp::createVertexBuffer() {
