@@ -225,7 +225,7 @@ void VulkanDemoApp::createGraphicsPipeline()  {
     // create a wrapper over shader source code defined in spir-v, essentially
     // a library of shader functions and variables
     const vk::raii::ShaderModule shaderModule { createShaderModule(
-       ReadFile("shaders/vulkan-demo-shader.spv")
+       ReadFile("resources/shaders/vulkan-demo-shader.spv")
     ) };
 
     // define vertex shader stage properties

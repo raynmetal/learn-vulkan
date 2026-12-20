@@ -30,13 +30,14 @@ find_package(slang REQUIRED)
 
 include(AddSlangShaders.cmake)
 add_slang_shaders(vulkan-demo-shader
-    shaders
-    src/shaders/vulkan-demo.slang
+    resources/shaders
+    resources/shaders/vulkan-demo.slang
 )
 
 include(CopyResources.cmake)
-add_resources(vulkan-demo-resources resources
-    resources/statue.jpg
+add_resources(vulkan-demo-textures
+    resources/textures
+    resources/textures/statue.jpg
 )
 
 target_link_libraries(vulkan-demo PRIVATE
@@ -48,9 +49,7 @@ target_link_libraries(vulkan-demo PRIVATE
 )
 add_dependencies(vulkan-demo
     vulkan-demo-shader
-)
-add_dependencies(vulkan-demo
-    vulkan-demo-resources
+    vulkan-demo-textures
 )
 
 set(CPACK_RESOURCE_FILE_README ${CMAKE_CURRENT_SOURCE_DIR}/README.md)
