@@ -392,24 +392,26 @@ void VulkanDemoApp::createTextureImage() {
     }
 
     // convert texture to expected format
-    surface = SDL_ConvertSurfaceAndColorspace(surface,
+    SDL_Surface* convertedSurface { SDL_ConvertSurfaceAndColorspace(surface,
         SDL_PIXELFORMAT_RGBA8888,
         nullptr,
         SDL_Colorspace::SDL_COLORSPACE_SRGB,
         0
-    );
+    ) };
 
     // guard: ensure texture was converted successfully
-    if(!surface) {
+    if(!convertedSurface) {
         throw std::runtime_error("Failed to convert texture image!");
     }
 
-    const int imageWidth { surface->w };
-    const int imageHeight { surface->h };
-    const vk::DeviceSize imageSize { imageWidth * imageHeight * 4u };
+    // release memory allocated to the pre-conversion surface
+    SDL_DestroySurface(surface);
 
     // prepare staging buffer into which we'll copy the texture in order to ultimately
     // move it into GPU memory
+    const int imageWidth { convertedSurface->w };
+    const int imageHeight { convertedSurface->h };
+    const vk::DeviceSize imageSize { imageWidth * imageHeight * 4u };
     auto [stagingBuffer, stagingBufferMemory] = createBuffer(
         imageSize,
         vk::BufferUsageFlagBits::eTransferSrc,
@@ -419,11 +421,11 @@ void VulkanDemoApp::createTextureImage() {
         )
     );
     void* data { stagingBufferMemory.mapMemory(0, imageSize) };
-    memcpy(data, surface->pixels, imageSize);
+    memcpy(data, convertedSurface->pixels, imageSize);
     stagingBufferMemory.unmapMemory();
 
     // release memory allocated to the CPU-visible texture
-    SDL_DestroySurface(surface);
+    SDL_DestroySurface(convertedSurface);
 
     // allocate a buffer on the GPU for the image, in as optimal a format as we can
     // manage
@@ -438,6 +440,19 @@ void VulkanDemoApp::createTextureImage() {
         ),
         vk::MemoryPropertyFlagBits::eDeviceLocal
     );
+
+    executeOneTimeCommands([&, this](const vk::raii::CommandBuffer& commandBuffer) {
+        this->recordImageLayoutTransition(
+            commandBuffer,
+            mTextureImage,
+            vk::ImageLayout::eUndefined,
+            vk::ImageLayout::eTransferDstOptimal,
+            {},
+            vk::AccessFlagBits2::eTransferWrite,
+            vk::PipelineStageFlagBits2::eTopOfPipe,
+            vk::PipelineStageFlagBits2::eTransfer
+        );
+    } );
 }
 
 void VulkanDemoApp::createVertexBuffer() {
@@ -625,7 +640,7 @@ void VulkanDemoApp::recordCommandBuffer(uint32_t imageIndex)  {
     // rendering pass
     recordImageLayoutTransition(
         commandBuffer,
-        imageIndex,
+        mSwapChainImages[imageIndex],
         vk::ImageLayout::eUndefined,
         vk::ImageLayout::eColorAttachmentOptimal,
         {},
@@ -718,7 +733,7 @@ void VulkanDemoApp::recordCommandBuffer(uint32_t imageIndex)  {
     // optimize image layout for presentation to the screen
     recordImageLayoutTransition(
         commandBuffer,
-        imageIndex,
+        mSwapChainImages[imageIndex],
         vk::ImageLayout::eColorAttachmentOptimal, // src layout
         vk::ImageLayout::ePresentSrcKHR, // dst layout
         vk::AccessFlagBits2::eColorAttachmentWrite,
@@ -732,8 +747,8 @@ void VulkanDemoApp::recordCommandBuffer(uint32_t imageIndex)  {
 }
 
 void VulkanDemoApp::recordImageLayoutTransition(
-    vk::raii::CommandBuffer& commandBuffer,
-    uint32_t imageIndex,
+    const vk::raii::CommandBuffer& commandBuffer,
+    const vk::Image& image,
     vk::ImageLayout oldLayout,
     vk::ImageLayout newLayout,
     vk::AccessFlags2 srcAccessMask,
@@ -748,9 +763,9 @@ void VulkanDemoApp::recordImageLayoutTransition(
     barrier.dstAccessMask = dstAccessMask;
     barrier.oldLayout = oldLayout;
     barrier.newLayout = newLayout;
-    barrier.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-    barrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-    barrier.image = mSwapChainImages[imageIndex];
+    barrier.srcQueueFamilyIndex = vk::QueueFamilyIgnored;
+    barrier.dstQueueFamilyIndex = vk::QueueFamilyIgnored;
+    barrier.image = image;
     barrier.subresourceRange.aspectMask = vk::ImageAspectFlagBits::eColor;
     barrier.subresourceRange.baseMipLevel = 0;
     barrier.subresourceRange.levelCount = 1;
@@ -1364,6 +1379,34 @@ void VulkanDemoApp::copyBuffer(
 ) {
     executeOneTimeCommands([&](const vk::raii::CommandBuffer& commandBuffer) {
         commandBuffer.copyBuffer(*srcBuffer, *dstBuffer, vk::BufferCopy(0, 0, size));
-    });
+    } );
+}
+
+void VulkanDemoApp::copyBufferToImage(
+    const vk::raii::CommandBuffer &commandBuffer,
+    const vk::raii::Buffer &buffer,
+    const vk::raii::Image &image,
+    uint32_t width, uint32_t height
+) {
+    // specify which region of the generic buffer ought to be copied over to the image
+    // buffer
+    vk::BufferImageCopy region {};
+    region.bufferOffset = 0;
+    // specifying 0 for both row length and image height indicates that pixels are tightly
+    // packed
+    region.bufferRowLength = 0;
+    region.bufferImageHeight = 0;
+    region.imageSubresource.aspectMask = vk::ImageAspectFlagBits::eColor;
+    region.imageSubresource.mipLevel = 0;
+    region.imageSubresource.baseArrayLayer = 0;
+    region.imageSubresource.layerCount = 1;
+    region.imageOffset = vk::Offset3D { 0, 0, 0 };
+    region.imageExtent = vk::Extent3D { width, height, 1 };
+
+    commandBuffer.copyBufferToImage(buffer,
+        image,
+        vk::ImageLayout::eTransferDstOptimal,
+        region
+    );
 }
 

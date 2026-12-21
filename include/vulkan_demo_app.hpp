@@ -275,8 +275,8 @@ private:
      * @param dstStageMask  TODO: research
      */
     void recordImageLayoutTransition(
-        vk::raii::CommandBuffer& commandBuffer,
-        uint32_t imageIndex,
+        const vk::raii::CommandBuffer& commandBuffer,
+        const vk::Image& image,
         vk::ImageLayout oldLayout,
         vk::ImageLayout newLayout,
         vk::AccessFlags2 srcAccessMask,
@@ -362,6 +362,18 @@ private:
         vk::raii::Buffer& srcBuffer,
         vk::raii::Buffer& dstBuffer,
         vk::DeviceSize size
+    );
+
+    /**
+     * @brief Moves image data from a generic buffer to a specialized image buffer.
+     *
+     */
+    void copyBufferToImage(
+        const vk::raii::CommandBuffer& commandBuffer,
+        const vk::raii::Buffer& buffer,
+        const vk::raii::Image& image,
+        uint32_t width,
+        uint32_t height
     );
 
     /**
