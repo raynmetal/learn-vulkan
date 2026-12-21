@@ -1,6 +1,8 @@
 #ifndef MYVULKANDEMOAPP_H
 #define MYVULKANDEMOAPP_H
 
+#include <functional>
+
 #include <SDL3/SDL.h>
 #include <vulkan/vulkan_raii.hpp>
 
@@ -284,6 +286,17 @@ private:
     );
 
     /**
+     * @brief Creates a temporary command buffer, records a set of commands to it,
+     * executes it immediately, returns once execution completes.
+     *
+     * @param commands Function which queues commands to the command buffer received as
+     * argument
+     */
+    void executeOneTimeCommands(
+        std::function<void(const vk::raii::CommandBuffer&)> commands
+    );
+
+    /**
      * @brief Updates the uniform data held by a particular command queue, whose
      * index is the same as the index of this frame.
      *
@@ -313,6 +326,32 @@ private:
         vk::BufferUsageFlags usage,
         vk::MemoryPropertyFlags properties,
         vk::SharingMode sharingMode=vk::SharingMode::eExclusive
+    );
+
+    /**
+     * @brief General purpose function for allocating a GPU-local or GPU accessible
+     * buffer representing a 2D image/texture.
+     *
+     * @return Pair whose first value is the image handle, and second is the memory
+     * backing the image.
+     *
+     * @param width The width of the image in pixels
+     * @param height The height of the image in pixels
+     * @param format The arrangement of color components for each pixel in the image
+     * @param tiling The arrangement of "Texels" in memory, where `eOptimal` depends on
+     * implementation and `eLinear` forces row-major order.
+     * @param usage How the image is intended to be used (destination buffer for transfer,
+     * sampling source, etc.)
+     * @param properties Among other things, memory-related features the underlying buffer
+     * is expected to use
+     */
+    std::pair<vk::raii::Image, vk::raii::DeviceMemory> createImage(
+        uint32_t width,
+        uint32_t height,
+        vk::Format format,
+        vk::ImageTiling tiling,
+        vk::ImageUsageFlags usage,
+        vk::MemoryPropertyFlags properties
     );
 
     /**
@@ -487,6 +526,19 @@ private:
      *
      */
     std::vector<vk::raii::Fence> mFencesFrameInFlight {};
+
+    /**
+     * @brief A handle to a specialized buffer designed to be sampled with multi-dimension
+     * coordinates and other image-specific configurations.
+     *
+     */
+    vk::raii::Image mTextureImage { nullptr };
+
+    /**
+     * @brief The underlying memory on the GPU backing a texture image resource.
+     *
+     */
+    vk::raii::DeviceMemory mTextureImageMemory { nullptr };
 
     /**
      * @brief Handle of the buffer allocated in GPU memory for storing vertex data.

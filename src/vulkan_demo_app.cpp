@@ -383,18 +383,61 @@ void VulkanDemoApp::createCommandBuffers() {
 }
 
 void VulkanDemoApp::createTextureImage() {
-    SDL_Surface* pixels { IMG_Load("resources/textures/statue.jpg") };
-    if(!pixels) {
+    // load texture to be mapped from its source file
+    SDL_Surface* surface { IMG_Load("resources/textures/statue.jpg") };
+
+    // guard: ensure texture was loaded successfully
+    if(!surface) {
         throw std::runtime_error("Failed to load texture image!");
     }
 
-    SDL_ConvertSurfaceAndColorspace(pixels,
-        SDL_PIXELFORMAT_RGBA32,
+    // convert texture to expected format
+    surface = SDL_ConvertSurfaceAndColorspace(surface,
+        SDL_PIXELFORMAT_RGBA8888,
         nullptr,
         SDL_Colorspace::SDL_COLORSPACE_SRGB,
         0
     );
-    const vk::DeviceSize imageSize { pixels->w * pixels->h * 4u };
+
+    // guard: ensure texture was converted successfully
+    if(!surface) {
+        throw std::runtime_error("Failed to convert texture image!");
+    }
+
+    const int imageWidth { surface->w };
+    const int imageHeight { surface->h };
+    const vk::DeviceSize imageSize { imageWidth * imageHeight * 4u };
+
+    // prepare staging buffer into which we'll copy the texture in order to ultimately
+    // move it into GPU memory
+    auto [stagingBuffer, stagingBufferMemory] = createBuffer(
+        imageSize,
+        vk::BufferUsageFlagBits::eTransferSrc,
+        (
+            vk::MemoryPropertyFlagBits::eHostVisible
+            | vk::MemoryPropertyFlagBits::eHostCoherent
+        )
+    );
+    void* data { stagingBufferMemory.mapMemory(0, imageSize) };
+    memcpy(data, surface->pixels, imageSize);
+    stagingBufferMemory.unmapMemory();
+
+    // release memory allocated to the CPU-visible texture
+    SDL_DestroySurface(surface);
+
+    // allocate a buffer on the GPU for the image, in as optimal a format as we can
+    // manage
+    std::tie(mTextureImage, mTextureImageMemory) = createImage(
+        imageWidth,
+        imageHeight,
+        vk::Format::eR8G8B8A8Srgb,
+        vk::ImageTiling::eOptimal,
+        (
+            vk::ImageUsageFlagBits::eTransferDst
+            | vk::ImageUsageFlagBits::eSampled
+        ),
+        vk::MemoryPropertyFlagBits::eDeviceLocal
+    );
 }
 
 void VulkanDemoApp::createVertexBuffer() {
@@ -720,6 +763,33 @@ void VulkanDemoApp::recordImageLayoutTransition(
     dependencyInfo.pImageMemoryBarriers = &barrier;
 
     commandBuffer.pipelineBarrier2(dependencyInfo);
+}
+
+void VulkanDemoApp::executeOneTimeCommands(std::function<void (const vk::raii::CommandBuffer &)> commands) {
+    // create command buffer
+    vk::CommandBufferAllocateInfo allocInfo {};
+    allocInfo.commandPool = mCommandPool;
+    allocInfo.level = vk::CommandBufferLevel::ePrimary;
+    allocInfo.commandBufferCount = 1;
+    vk::raii::CommandBuffer commandBuffer { std::move(
+        vk::raii::CommandBuffers(mDeviceLogical, allocInfo).front()
+    ) };
+
+    // begin recording of commands
+    vk::CommandBufferBeginInfo beginInfo {};
+    beginInfo.flags = vk::CommandBufferUsageFlagBits::eOneTimeSubmit;
+    commandBuffer.begin(beginInfo);
+
+    // call user command writer
+    commands(commandBuffer);
+
+    // end recording and submit queued commands
+    commandBuffer.end();
+    vk::SubmitInfo submitInfo {};
+    submitInfo.commandBufferCount = 1;
+    submitInfo.pCommandBuffers = &*commandBuffer;
+    mGraphicsQueue.submit(submitInfo, nullptr);
+    mGraphicsQueue.waitIdle();
 }
 
 void VulkanDemoApp::updateUniformBuffer(uint32_t currentFrame) {
@@ -1246,34 +1316,54 @@ std::pair<vk::raii::Buffer, vk::raii::DeviceMemory> VulkanDemoApp::createBuffer(
     return { std::move(buffer), std::move(bufferMemory) };
 }
 
+std::pair<vk::raii::Image, vk::raii::DeviceMemory> VulkanDemoApp::createImage(
+    uint32_t width,
+    uint32_t height,
+    vk::Format format,
+    vk::ImageTiling tiling,
+    vk::ImageUsageFlags usage,
+    vk::MemoryPropertyFlags properties
+) {
+    // set up parameters for creating an image handle on the GPU device
+    vk::ImageCreateInfo imageInfo {};
+    imageInfo.imageType = vk::ImageType::e2D; // no. of dimensions sample coords take
+    imageInfo.format = format;
+    imageInfo.extent = vk::Extent3D { width, height, 1 };
+    imageInfo.mipLevels = 1; 
+    imageInfo.arrayLayers = 1;
+    imageInfo.samples = vk::SampleCountFlagBits::e1;
+    imageInfo.tiling = tiling;
+    imageInfo.usage = usage;
+    imageInfo.sharingMode = vk::SharingMode::eExclusive;
+
+    // create handle to image buffer
+    vk::raii::Image image { mDeviceLogical, imageInfo };
+
+    // perform memory allocation backing the image
+    const vk::MemoryRequirements memRequirements { image.getMemoryRequirements() };
+    vk::MemoryAllocateInfo allocInfo {};
+    allocInfo.allocationSize = memRequirements.size;
+    allocInfo.memoryTypeIndex = findMemoryType(
+        memRequirements.memoryTypeBits, properties
+    );
+    vk::raii::DeviceMemory imageMemory {
+        mDeviceLogical, allocInfo
+    };
+
+    // associate the image handle with the allocated memory
+    image.bindMemory(imageMemory, 0);
+
+    // return both the handle and its backing memory allocation
+    return { std::move(image), std::move(imageMemory) };
+}
+
 void VulkanDemoApp::copyBuffer(
     vk::raii::Buffer& srcBuffer,
     vk::raii::Buffer& dstBuffer,
     vk::DeviceSize size
 ) {
-    // define the properties of the command buffer used for performing the copy
-    vk::CommandBufferAllocateInfo allocInfo {};
-    allocInfo.commandPool = mCommandPool;
-    allocInfo.level = vk::CommandBufferLevel::ePrimary;
-    allocInfo.commandBufferCount = 1;
-
-    // create the command buffer and use it
-    vk::raii::CommandBuffer commandBufferCopy {
-        std::move(mDeviceLogical.allocateCommandBuffers(allocInfo).front())
-    };
-
-    // queue copy instructions to a command buffer
-    vk::CommandBufferBeginInfo beginInfo {};
-    beginInfo.flags = vk::CommandBufferUsageFlagBits::eOneTimeSubmit;
-    commandBufferCopy.begin(beginInfo);
-    commandBufferCopy.copyBuffer(*srcBuffer, *dstBuffer, vk::BufferCopy(0, 0, size));
-    commandBufferCopy.end();
-
-    // push commands to graphics queue for execution
-    vk::SubmitInfo submitInfo {};
-    submitInfo.commandBufferCount = 1;
-    submitInfo.pCommandBuffers = &*commandBufferCopy;
-    mGraphicsQueue.submit(submitInfo, nullptr);
-    mGraphicsQueue.waitIdle();
+    executeOneTimeCommands([&](const vk::raii::CommandBuffer& commandBuffer) {
+        commandBuffer.copyBuffer(*srcBuffer, *dstBuffer, vk::BufferCopy(0, 0, size));
+    });
 }
 
