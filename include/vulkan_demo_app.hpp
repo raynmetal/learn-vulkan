@@ -174,6 +174,8 @@ private:
     /**
      * @brief Creates actual render targets as a subregion of a swap chain image.
      *
+     * @sa createImageView
+     * @sa createTextureImageView
      */
     void createImageViews();
 
@@ -204,6 +206,15 @@ private:
      *
      */
     void createTextureImage();
+
+    /**
+     * @brief As with the framebuffer textures, creates an image view specifying exactly
+     * how the image will be sampled or written to.
+     *
+     * @sa createImageViews
+     * @sa createImageView
+     */
+    void createTextureImageView();
 
     /**
      * @brief Creates a buffer in GPU memory for holding vertex data.
@@ -353,6 +364,12 @@ private:
         vk::ImageUsageFlags usage,
         vk::MemoryPropertyFlags properties
     );
+
+    /**
+     * @brief Creates a view into an image that requires few customizations.
+     *
+     */
+    vk::raii::ImageView createImageView(const vk::Image& image, vk::Format format);
 
     /**
      * @brief Copies the contents of one buffer to another
@@ -551,6 +568,13 @@ private:
      *
      */
     vk::raii::DeviceMemory mTextureImageMemory { nullptr };
+
+    /**
+     * @brief A particular view overlayed on top of a to-be sampled or written-to texture,
+     * which specifies the manner of its access
+     *
+     */
+    vk::raii::ImageView mTextureImageView { nullptr };
 
     /**
      * @brief Handle of the buffer allocated in GPU memory for storing vertex data.

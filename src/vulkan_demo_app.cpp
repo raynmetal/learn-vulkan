@@ -41,6 +41,7 @@ void VulkanDemoApp::initVulkan() {
     createGraphicsPipeline();
     createCommandPool();
     createTextureImage();
+    createTextureImageView();
     createVertexBuffer();
     createIndexBuffer();
     createUniformBuffers();
@@ -192,18 +193,26 @@ void VulkanDemoApp::recreateSwapChain() {
 
 void VulkanDemoApp::createImageViews() {
     assert(mSwapChainImageViews.empty() && "Swap chain images have already been initialized");
-    vk::ImageViewCreateInfo imageViewCreateInfo {};
-    imageViewCreateInfo.viewType = vk::ImageViewType::e2D;
-    imageViewCreateInfo.format = mSwapChainSurfaceFormat.format;
-    imageViewCreateInfo.subresourceRange = {
-        vk::ImageAspectFlagBits::eColor,
-        0, 1, 0, 1,
-    };
 
     for(const auto& image: mSwapChainImages) {
-        imageViewCreateInfo.image = image;
-        mSwapChainImageViews.emplace_back(mDeviceLogical, imageViewCreateInfo);
+        mSwapChainImageViews.push_back(createImageView(
+            image, mSwapChainSurfaceFormat.format
+        ));
     }
+}
+
+vk::raii::ImageView VulkanDemoApp::createImageView(const vk::Image& image, vk::Format format) {
+    vk::ImageViewCreateInfo viewInfo {};
+    viewInfo.image = image;
+    viewInfo.viewType = vk::ImageViewType::e2D;
+    viewInfo.format = format;
+    viewInfo.subresourceRange.aspectMask = vk::ImageAspectFlagBits::eColor;
+    viewInfo.subresourceRange.baseMipLevel = 0;
+    viewInfo.subresourceRange.levelCount = 1;
+    viewInfo.subresourceRange.baseArrayLayer = 0;
+    viewInfo.subresourceRange.layerCount = 1;
+
+    return vk::raii::ImageView { mDeviceLogical, viewInfo };
 }
 
 void VulkanDemoApp::createDescriptorSetLayout() {
@@ -482,6 +491,10 @@ void VulkanDemoApp::createTextureImage() {
             );
         }
     );
+}
+
+void VulkanDemoApp::createTextureImageView() {
+    mTextureImageView = createImageView(mTextureImage, vk::Format::eR8G8B8A8Srgb);
 }
 
 void VulkanDemoApp::createVertexBuffer() {
