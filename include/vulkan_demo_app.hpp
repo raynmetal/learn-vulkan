@@ -208,13 +208,20 @@ private:
     void createTextureImage();
 
     /**
-     * @brief As with the framebuffer textures, creates an image view specifying exactly
-     * how the image will be sampled or written to.
+     * @brief As with the framebuffer textures, creates an image view specifying which
+     * portion of the image will be written to or read from.
      *
      * @sa createImageViews
      * @sa createImageView
      */
     void createTextureImageView();
+
+    /**
+     * @brief Create a texture sampler which specifies the manner of access for some image
+     * view resource, reusable across image views.
+     *
+     */
+    void createTextureSampler();
 
     /**
      * @brief Creates a buffer in GPU memory for holding vertex data.
@@ -571,10 +578,19 @@ private:
 
     /**
      * @brief A particular view overlayed on top of a to-be sampled or written-to texture,
-     * which specifies the manner of its access
+     * which specifies which portion of the texture will be read from or written to.
      *
      */
     vk::raii::ImageView mTextureImageView { nullptr };
+
+    /**
+     * @brief The configuration to use when sampling image data from an image view,
+     * across views.
+     *
+     * @NOTE: Differs from older APIs like OpenGL in that the sampler is not bound
+     * to any particular texture image.
+     */
+    vk::raii::Sampler mTextureSampler { nullptr };
 
     /**
      * @brief Handle of the buffer allocated in GPU memory for storing vertex data.

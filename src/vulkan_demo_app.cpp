@@ -2,8 +2,6 @@
 #include <iostream>
 #include <tuple>
 #include <map>
-#include <string>
-#include <limits>
 #include <chrono>
 #include <algorithm>
 
@@ -42,6 +40,7 @@ void VulkanDemoApp::initVulkan() {
     createCommandPool();
     createTextureImage();
     createTextureImageView();
+    createTextureSampler();
     createVertexBuffer();
     createIndexBuffer();
     createUniformBuffers();
@@ -495,6 +494,41 @@ void VulkanDemoApp::createTextureImage() {
 
 void VulkanDemoApp::createTextureImageView() {
     mTextureImageView = createImageView(mTextureImage, vk::Format::eR8G8B8A8Srgb);
+}
+
+void VulkanDemoApp::createTextureSampler() {
+    const vk::PhysicalDeviceProperties properties { mDevicePhysical.getProperties() };
+
+    vk::SamplerCreateInfo samplerInfo {};
+    samplerInfo.magFilter = vk::Filter::eLinear; // when ratio fragments:texels is high
+    samplerInfo.minFilter = vk::Filter::eLinear; // when ratio fragments:texels is low
+                                                 // (also resolved with anisotropic
+                                                 // filtering)
+    samplerInfo.mipmapMode = vk::SamplerMipmapMode::eLinear;
+    samplerInfo.addressModeU = vk::SamplerAddressMode::eRepeat; // tile along X axis
+    samplerInfo.addressModeV = vk::SamplerAddressMode::eRepeat; // tile along Y axis
+    samplerInfo.addressModeW = vk::SamplerAddressMode::eRepeat; // tile along Z axis
+    samplerInfo.anisotropyEnable = vk::True; // take extra samples according to projected
+                                             // texture shape at pixel to reduce
+                                             // undersampling
+    samplerInfo.maxAnisotropy = properties.limits.maxSamplerAnisotropy; // no. of samples
+                                                                        // used for
+                                                                        // anisotropy
+                                                                        // filter
+    samplerInfo.compareEnable = vk::False; // relevant for % closer filtering
+    samplerInfo.compareOp = vk::CompareOp::eAlways; // relevant for % closer filtering
+    samplerInfo.borderColor = vk::BorderColor::eIntOpaqueBlack; // beyond [0,1) in border-
+                                                                // clamped address mode,
+                                                                // return black
+    samplerInfo.unnormalizedCoordinates = vk::False; // we want our texture addresses in
+                                                     // [0, 1), not [0, texDimension)
+    samplerInfo.mipmapMode = vk::SamplerMipmapMode::eLinear; // unused for time being
+    samplerInfo.mipLodBias = 0.f; // unused for time being
+    samplerInfo.minLod = 0.f; // unused for time being
+    samplerInfo.maxLod = 0.f; // unused for time being
+
+    // Actually create our texture sampler now
+    mTextureSampler = vk::raii::Sampler { mDeviceLogical, samplerInfo };
 }
 
 void VulkanDemoApp::createVertexBuffer() {
@@ -961,6 +995,16 @@ void VulkanDemoApp::pickPhysicalDevice() {
         }
         std::cout << "\tSupports required extensions\n";
 
+        // guard: ensure that sampler anisotropy is an available feature
+        const bool supportsSamplerAnisotropy {
+            static_cast<bool>(deviceFeatures.samplerAnisotropy)
+        };
+        if(!supportsSamplerAnisotropy) {
+            std::cout << "\tDoes not support sampler anisotropy\n";
+            continue;
+        }
+        std::cout << "\tSupports sampler anisotropy\n";
+
         // checkpoint: basic requirements met; score and add to candidate list
 
         // compute device score relative to other devices
@@ -1036,7 +1080,11 @@ void VulkanDemoApp::createLogicalDevice() {
         vk::PhysicalDeviceVulkan13Features,
         vk::PhysicalDeviceExtendedDynamicStateFeaturesEXT
     > featureChain {
-        {},
+        {{
+            {}, {}, {}, {}, {}, {}, {}, {},
+            {}, {}, {}, {}, {}, {}, {}, {},
+            {}, {}, {}, true, // sampler anisotropy
+        }, nullptr},
         vk::PhysicalDeviceVulkan11Features {
             {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {},
             true, // shader draw parameters
