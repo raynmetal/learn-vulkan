@@ -441,18 +441,47 @@ void VulkanDemoApp::createTextureImage() {
         vk::MemoryPropertyFlagBits::eDeviceLocal
     );
 
-    executeOneTimeCommands([&, this](const vk::raii::CommandBuffer& commandBuffer) {
-        this->recordImageLayoutTransition(
-            commandBuffer,
-            mTextureImage,
-            vk::ImageLayout::eUndefined,
-            vk::ImageLayout::eTransferDstOptimal,
-            {},
-            vk::AccessFlagBits2::eTransferWrite,
-            vk::PipelineStageFlagBits2::eTopOfPipe,
-            vk::PipelineStageFlagBits2::eTransfer
-        );
-    } );
+    executeOneTimeCommands(
+        [
+            &,
+            &stagingBuffer=stagingBuffer, // explicitly capture stagingBuffer structured
+                                          // binding sub-object
+            this
+        ](const vk::raii::CommandBuffer& commandBuffer) {
+            // optimize image layout for receiving pixel data from buffer
+            this->recordImageLayoutTransition(
+                commandBuffer,
+                mTextureImage,
+                vk::ImageLayout::eUndefined,
+                vk::ImageLayout::eTransferDstOptimal,
+                {},
+                vk::AccessFlagBits2::eTransferWrite,
+                vk::PipelineStageFlagBits2::eTopOfPipe,
+                vk::PipelineStageFlagBits2::eTransfer
+            );
+
+            // copy pixel data into image
+            this->copyBufferToImage(
+                commandBuffer,
+                stagingBuffer,
+                mTextureImage,
+                imageWidth,
+                imageHeight
+            );
+
+            // optimize image layout for shader reads
+            this->recordImageLayoutTransition(
+                commandBuffer,
+                mTextureImage,
+                vk::ImageLayout::eTransferDstOptimal,
+                vk::ImageLayout::eShaderReadOnlyOptimal,
+                vk::AccessFlagBits2::eTransferWrite,
+                vk::AccessFlagBits2::eShaderRead,
+                vk::PipelineStageFlagBits2::eTransfer,
+                vk::PipelineStageFlagBits2::eFragmentShader
+            );
+        }
+    );
 }
 
 void VulkanDemoApp::createVertexBuffer() {
