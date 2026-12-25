@@ -11,6 +11,8 @@ Maybe more afterwards.
 
 _Chapter 3 - Texture Mapping_
 
+---
+
 <img width="800" height="645" alt="Screencast_20261216_160132-ezgif com-optimize" src="https://github.com/user-attachments/assets/77a68b1e-50e0-498f-89dc-7873e53ea62f" />
 
 _Chapter 2 - Uniform Buffers_
