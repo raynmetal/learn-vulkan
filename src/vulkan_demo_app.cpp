@@ -427,7 +427,6 @@ void VulkanDemoApp::createTextureImage() {
         throw std::runtime_error("Failed to convert image to desired format");
     }
 
-
     // release memory allocated to the pre-conversion surface
     SDL_DestroySurface(surface);
 
@@ -1160,7 +1159,7 @@ void VulkanDemoApp::initWindow() {
     const bool init { SDL_Init(SDL_INIT_VIDEO) };
     assert(init && "Could not initialize SDL3 library");
     mpSDLWindow = SDL_CreateWindow(
-        "Vertex Buffers",
+        "Texture Mapping",
         800, 600,
         SDL_WINDOW_VULKAN | SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY
     );

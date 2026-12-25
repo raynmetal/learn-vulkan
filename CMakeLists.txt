@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.23)
 
-project(learn-vulkan VERSION 0.2)
+project(learn-vulkan VERSION 0.3)
 
 add_executable(vulkan-demo WIN32)
 
