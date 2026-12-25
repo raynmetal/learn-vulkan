@@ -7,6 +7,10 @@ Maybe more afterwards.
 
 ## Progress Screenshots
 
+<img width="1518" height="1070" alt="image" src="https://github.com/user-attachments/assets/a5249fa3-a325-4de4-8428-451eca498753" />
+
+_Chapter 3 - Texture Mapping_
+
 <img width="800" height="645" alt="Screencast_20261216_160132-ezgif com-optimize" src="https://github.com/user-attachments/assets/77a68b1e-50e0-498f-89dc-7873e53ea62f" />
 
 _Chapter 2 - Uniform Buffers_
