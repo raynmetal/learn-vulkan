@@ -1,6 +1,8 @@
 #ifndef MYVULKANDEMOAPP_H
 #define MYVULKANDEMOAPP_H
 
+#include <functional>
+
 #include <SDL3/SDL.h>
 #include <vulkan/vulkan_raii.hpp>
 
@@ -172,12 +174,18 @@ private:
     /**
      * @brief Creates actual render targets as a subregion of a swap chain image.
      *
+     * @sa createImageView
+     * @sa createTextureImageView
      */
     void createImageViews();
 
     /**
      * @brief Creates a descriptor set layout, which describes the kind of descriptors that
      * can be bound.
+     *
+     * @NOTE: A descriptor is something like an index.  It tells you that some data
+     * representing something accessible by something else is found at such and such
+     * binding point.  It does *not* hold the data itself.
      *
      */
     void createDescriptorSetLayout();
@@ -196,6 +204,28 @@ private:
      *
      */
     void createCommandPool();
+
+    /**
+     * @brief Loads a texture from an image file, pushes it to a buffer on the GPU.
+     *
+     */
+    void createTextureImage();
+
+    /**
+     * @brief As with the framebuffer textures, creates an image view specifying which
+     * portion of the image will be written to or read from.
+     *
+     * @sa createImageViews
+     * @sa createImageView
+     */
+    void createTextureImageView();
+
+    /**
+     * @brief Create a texture sampler which specifies the manner of access for some image
+     * view resource, reusable across image views.
+     *
+     */
+    void createTextureSampler();
 
     /**
      * @brief Creates a buffer in GPU memory for holding vertex data.
@@ -267,14 +297,25 @@ private:
      * @param dstStageMask  TODO: research
      */
     void recordImageLayoutTransition(
-        vk::raii::CommandBuffer& commandBuffer,
-        uint32_t imageIndex,
+        const vk::raii::CommandBuffer& commandBuffer,
+        const vk::Image& image,
         vk::ImageLayout oldLayout,
         vk::ImageLayout newLayout,
         vk::AccessFlags2 srcAccessMask,
         vk::AccessFlags2 dstAccessMask,
         vk::PipelineStageFlags2 srcStageMask,
         vk::PipelineStageFlags2 dstStageMask
+    );
+
+    /**
+     * @brief Creates a temporary command buffer, records a set of commands to it,
+     * executes it immediately, returns once execution completes.
+     *
+     * @param commands Function which queues commands to the command buffer received as
+     * argument
+     */
+    void executeOneTimeCommands(
+        std::function<void(const vk::raii::CommandBuffer&)> commands
     );
 
     /**
@@ -310,6 +351,38 @@ private:
     );
 
     /**
+     * @brief General purpose function for allocating a GPU-local or GPU accessible
+     * buffer representing a 2D image/texture.
+     *
+     * @return Pair whose first value is the image handle, and second is the memory
+     * backing the image.
+     *
+     * @param width The width of the image in pixels
+     * @param height The height of the image in pixels
+     * @param format The arrangement of color components for each pixel in the image
+     * @param tiling The arrangement of "Texels" in memory, where `eOptimal` depends on
+     * implementation and `eLinear` forces row-major order.
+     * @param usage How the image is intended to be used (destination buffer for transfer,
+     * sampling source, etc.)
+     * @param properties Among other things, memory-related features the underlying buffer
+     * is expected to use
+     */
+    std::pair<vk::raii::Image, vk::raii::DeviceMemory> createImage(
+        uint32_t width,
+        uint32_t height,
+        vk::Format format,
+        vk::ImageTiling tiling,
+        vk::ImageUsageFlags usage,
+        vk::MemoryPropertyFlags properties
+    );
+
+    /**
+     * @brief Creates a view into an image that requires few customizations.
+     *
+     */
+    vk::raii::ImageView createImageView(const vk::Image& image, vk::Format format);
+
+    /**
      * @brief Copies the contents of one buffer to another
      *
      */
@@ -317,6 +390,18 @@ private:
         vk::raii::Buffer& srcBuffer,
         vk::raii::Buffer& dstBuffer,
         vk::DeviceSize size
+    );
+
+    /**
+     * @brief Moves image data from a generic buffer to a specialized image buffer.
+     *
+     */
+    void copyBufferToImage(
+        const vk::raii::CommandBuffer& commandBuffer,
+        const vk::raii::Buffer& buffer,
+        const vk::raii::Image& image,
+        uint32_t width,
+        uint32_t height
     );
 
     /**
@@ -481,6 +566,35 @@ private:
      *
      */
     std::vector<vk::raii::Fence> mFencesFrameInFlight {};
+
+    /**
+     * @brief A handle to a specialized buffer designed to be sampled with multi-dimension
+     * coordinates and other image-specific configurations.
+     *
+     */
+    vk::raii::Image mTextureImage { nullptr };
+
+    /**
+     * @brief The underlying memory on the GPU backing a texture image resource.
+     *
+     */
+    vk::raii::DeviceMemory mTextureImageMemory { nullptr };
+
+    /**
+     * @brief A particular view overlayed on top of a to-be sampled or written-to texture,
+     * which specifies which portion of the texture will be read from or written to.
+     *
+     */
+    vk::raii::ImageView mTextureImageView { nullptr };
+
+    /**
+     * @brief The configuration to use when sampling image data from an image view,
+     * across views.
+     *
+     * @NOTE: Differs from older APIs like OpenGL in that the sampler is not bound
+     * to any particular texture image.
+     */
+    vk::raii::Sampler mTextureSampler { nullptr };
 
     /**
      * @brief Handle of the buffer allocated in GPU memory for storing vertex data.
