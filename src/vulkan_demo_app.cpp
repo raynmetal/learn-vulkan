@@ -215,18 +215,28 @@ vk::raii::ImageView VulkanDemoApp::createImageView(const vk::Image& image, vk::F
 }
 
 void VulkanDemoApp::createDescriptorSetLayout() {
-    vk::DescriptorSetLayoutBinding mvpLayoutBinding {};
-    mvpLayoutBinding.binding = 0;
-    mvpLayoutBinding.descriptorType = vk::DescriptorType::eUniformBuffer;
-    mvpLayoutBinding.descriptorCount = 1; // used in case array of uniforms is being
-                                          // described
-    mvpLayoutBinding.stageFlags = vk::ShaderStageFlagBits::eVertex; // the stages in
-                                                                    // which this uniform
-                                                                    // will be referenced
+    std::array<vk::DescriptorSetLayoutBinding, 2> descriptorBindings {};
+
+    // set up descriptor layout for the MVP uniform
+    descriptorBindings[0].binding = 0;
+    descriptorBindings[0].descriptorType = vk::DescriptorType::eUniformBuffer;
+    descriptorBindings[0].descriptorCount = 1; // used in case array of uniforms is being
+                                               // described
+    descriptorBindings[0].stageFlags = vk::ShaderStageFlagBits::eVertex; // the stages
+                                                                         // in which
+                                                                         // this uniform
+                                                                         // will be
+                                                                         // referenced
+
+    // set up descriptor layout for combined image sampler (image + sampler)
+    descriptorBindings[1].binding = 1;
+    descriptorBindings[1].descriptorType = vk::DescriptorType::eCombinedImageSampler;
+    descriptorBindings[1].descriptorCount = 1;
+    descriptorBindings[1].stageFlags = vk::ShaderStageFlagBits::eFragment;
 
     vk::DescriptorSetLayoutCreateInfo layoutInfo {};
-    layoutInfo.bindingCount = 1;
-    layoutInfo.pBindings = &mvpLayoutBinding;
+    layoutInfo.bindingCount = 2;
+    layoutInfo.pBindings = descriptorBindings.data();
     mDescriptorSetLayout = vk::raii::DescriptorSetLayout { mDeviceLogical, layoutInfo };
 }
 
@@ -400,17 +410,23 @@ void VulkanDemoApp::createTextureImage() {
     }
 
     // convert texture to expected format
-    SDL_Surface* convertedSurface { SDL_ConvertSurfaceAndColorspace(surface,
-        SDL_PIXELFORMAT_RGBA8888,
-        nullptr,
-        SDL_Colorspace::SDL_COLORSPACE_SRGB,
-        0
-    ) };
+    SDL_Surface* convertedSurface {
+        SDL_ConvertSurface(surface,
+            SDL_PIXELFORMAT_RGBA32 // NOTE: Do *not* use `_RGBA8888` or `_AGBR8888`
+                                   // directly.  RGBA32 will correctly choose which
+                                   // is appropriate depending on whether the system
+                                   // is big-endian or little-endian
+        )
+    };
 
     // guard: ensure texture was converted successfully
     if(!convertedSurface) {
         throw std::runtime_error("Failed to convert texture image!");
     }
+    if(!(convertedSurface->format == SDL_PIXELFORMAT_RGBA32)) {
+        throw std::runtime_error("Failed to convert image to desired format");
+    }
+
 
     // release memory allocated to the pre-conversion surface
     SDL_DestroySurface(surface);
@@ -629,17 +645,20 @@ void VulkanDemoApp::createUniformBuffers() {
 
 void VulkanDemoApp::createDescriptorPool() {
     // which descriptor types our sets will contain, and how many
-    vk::DescriptorPoolSize poolSize {};
-    poolSize.type = vk::DescriptorType::eUniformBuffer;
-    // we're allocating one descriptor per frame
-    poolSize.descriptorCount = kMaxFramesInFlight;
+    std::array<vk::DescriptorPoolSize, 2> poolSizes {};
+    // space for uniform buffer
+    poolSizes[0].type = vk::DescriptorType::eUniformBuffer;
+    poolSizes[0].descriptorCount = kMaxFramesInFlight;
+    // space for combined image sampler
+    poolSizes[1].type = vk::DescriptorType::eCombinedImageSampler;
+    poolSizes[1].descriptorCount = kMaxFramesInFlight;
 
     vk::DescriptorPoolCreateInfo poolInfo {};
     // whether  or not individual descriptor sets can be freed
     poolInfo.flags = vk::DescriptorPoolCreateFlagBits::eFreeDescriptorSet;
     poolInfo.maxSets = kMaxFramesInFlight;
-    poolInfo.poolSizeCount = 1;
-    poolInfo.pPoolSizes = &poolSize;
+    poolInfo.poolSizeCount = poolSizes.size();
+    poolInfo.pPoolSizes = poolSizes.data();
 
     mDescriptorPool = vk::raii::DescriptorPool { mDeviceLogical, poolInfo };
 }
@@ -657,24 +676,39 @@ void VulkanDemoApp::createDescriptorSets() {
     // allocate sets, then configure each descriptor within each set
     mDescriptorSets = mDeviceLogical.allocateDescriptorSets(allocateInfo);
     for(std::size_t i { 0 }; i < kMaxFramesInFlight; ++i) {
+        // descriptor for our MVP uniform
         vk::DescriptorBufferInfo bufferInfo {};
         bufferInfo.buffer = mUniformBuffers[i]; // which uniform buffer this descriptor
                                                 // relates to
         bufferInfo.offset = 0;
         bufferInfo.range = sizeof(ModelViewProjection);
 
+        // descriptor for combined image and sampler
+        vk::DescriptorImageInfo imageInfo {};
+        imageInfo.sampler = mTextureSampler;
+        imageInfo.imageView = mTextureImageView;
+        imageInfo.imageLayout = vk::ImageLayout::eShaderReadOnlyOptimal;
+
         // we configure the set by calling `vk::raii::Device::updateDescriptorSets`,
         // giving `vk::WriteDescriptorSet` as argument
-        vk::WriteDescriptorSet descriptorWrite {};
-        descriptorWrite.dstSet = mDescriptorSets[i];
-        descriptorWrite.dstBinding = 0;
-        descriptorWrite.dstArrayElement = 0;
-        descriptorWrite.descriptorCount = 1;
-        descriptorWrite.descriptorType = vk::DescriptorType::eUniformBuffer;
-        descriptorWrite.pBufferInfo = &bufferInfo;
+        std::array<vk::WriteDescriptorSet, 2> descriptorWrites {};
+        // MVP uniform
+        descriptorWrites[0].dstSet = mDescriptorSets[i];
+        descriptorWrites[0].dstBinding = 0;
+        descriptorWrites[0].dstArrayElement = 0;
+        descriptorWrites[0].descriptorCount = 1;
+        descriptorWrites[0].descriptorType = vk::DescriptorType::eUniformBuffer;
+        descriptorWrites[0].pBufferInfo = &bufferInfo;
+        // combined image sampler
+        descriptorWrites[1].dstSet = mDescriptorSets[i];
+        descriptorWrites[1].dstBinding = 1;
+        descriptorWrites[1].dstArrayElement = 0;
+        descriptorWrites[1].descriptorCount = 1;
+        descriptorWrites[1].descriptorType = vk::DescriptorType::eCombinedImageSampler;
+        descriptorWrites[1].pImageInfo = &imageInfo;
 
         // make the device update our descriptor sets
-        mDeviceLogical.updateDescriptorSets(descriptorWrite, {});
+        mDeviceLogical.updateDescriptorSets(descriptorWrites, {});
     }
 }
 
@@ -792,15 +826,9 @@ void VulkanDemoApp::recordCommandBuffer(uint32_t imageIndex)  {
         nullptr                           // array of offsets to dynamic descriptors(?)
     );
     commandBuffer.drawIndexed(
-        static_cast<uint32_t>(kIndicesRectangle.size()), // no. of indices
-        1, // no of instances
-        0, // offset of first index in index buffer
-        0, // offset of first vertex in vertex buffer
-        0  // offset of first instance
-    );
-    commandBuffer.draw(
-        static_cast<uint32_t>(kVerticesRectangle.size()), // no. of vertices
+        static_cast<uint32_t>(kIndicesRectangle.size()), // index count
         1, // no. of instances
+        0, // offset of first index
         0, // offset of first vertex
         0  // offset of first instance
     );
@@ -1412,7 +1440,7 @@ std::pair<vk::raii::Buffer, vk::raii::DeviceMemory> VulkanDemoApp::createBuffer(
         memoryReqs.memoryTypeBits,
         properties
     );
-    vk::raii::DeviceMemory bufferMemory { vk::raii::DeviceMemory(mDeviceLogical, memoryAllocateInfo) };
+    vk::raii::DeviceMemory bufferMemory { mDeviceLogical, memoryAllocateInfo };
 
     // associate the allocated memory with the buffer handle
     buffer.bindMemory(*bufferMemory, 0);

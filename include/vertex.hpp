@@ -27,6 +27,12 @@ struct Vertex {
     alignas(16) glm::vec3 mColor {};
 
     /**
+     * @brief The normalized point at which to sample associated textures.
+     *
+     */
+    alignas(8) glm::vec2 mTexCoord {};
+
+    /**
      * @brief Returns a description of the array(s) on which vertex data will be
      * bound, as well as the size of each entry in each array.
      *
@@ -45,7 +51,7 @@ struct Vertex {
      * @brief Describes the layout of each attribute making up a single vertex.
      *
      */
-    static constexpr std::array<vk::VertexInputAttributeDescription, 2> GetAttributeDescriptions() {
+    static constexpr std::array<vk::VertexInputAttributeDescription, 3> GetAttributeDescriptions() {
         vk::VertexInputAttributeDescription position {};
         // index of the corresponding variable in vertex shader
         position.location = 0;
@@ -63,7 +69,13 @@ struct Vertex {
         color.format = vk::Format::eR32G32B32Sfloat;
         color.offset = offsetof(Vertex, mColor);
 
-        return { position, color };
+        vk::VertexInputAttributeDescription texCoord {};
+        texCoord.location = 2;
+        texCoord.binding = 0;
+        texCoord.format = vk::Format::eR32G32Sfloat;
+        texCoord.offset = offsetof(Vertex, mTexCoord);
+
+        return { position, color, texCoord };
     }
 };
 
@@ -74,15 +86,18 @@ struct Vertex {
 constexpr std::array<Vertex, 3> kVerticesTriangle {{
     { // top
         .mPosition { 0.f, -.5f },
-        .mColor { 1.f, 0.f, 0.f }
+        .mColor { 1.f, 0.f, 0.f },
+        .mTexCoord { .5f, 1.f },
     },
     { // bottom-right
         .mPosition { .5f, .5f },
-        .mColor { 0.f, 1.f, 0.f }
+        .mColor { 0.f, 1.f, 0.f },
+        .mTexCoord { 0.f, 0.f },
     },
     { // bottom-left
         .mPosition { -.5f, .5f },
-        .mColor { 0.f, 0.f, 1.f }
+        .mColor { 0.f, 0.f, 1.f },
+        .mTexCoord { 1.f, 0.f },
     },
 }};
 
@@ -94,24 +109,28 @@ constexpr std::array<Vertex, 4> kVerticesRectangle {{
     { // top-left
         .mPosition { -.5f, -.5f},
         .mColor { 1.f, 0.f, 0.f },
+        .mTexCoord { 1.f, 1.f },
     },
-    { // bottom-left
+    { // top-right
         .mPosition { .5f, -.5f},
         .mColor { 0.f, 1.f, 0.f },
+        .mTexCoord { 0.f, 1.f }
     },
     { // bottom-right
         .mPosition { .5f, .5f },
         .mColor { 0.f, 0.f, 1.f },
+        .mTexCoord { 0.f, 0.f },
     },
-    { // top-right
+    { // bottom-left
         .mPosition { -.5f, .5f },
         .mColor { 1.f, 1.f, 1.f },
+        .mTexCoord { 1.f, 0.f },
     },
 }};
 
 constexpr std::array<uint16_t, 6> kIndicesRectangle {
-    0, 1, 2, // face - 1
-    2, 3, 0, // face - 2
+    0, 2, 1, // face - 1
+    0, 3, 2, // face - 2
 };
 
 #endif

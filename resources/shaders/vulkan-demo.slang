@@ -19,6 +19,15 @@ struct VSInput {
      * location.
      */
     float3 inColor;
+
+    /**
+     * @brief Coordinates at which to sample the texture to color this vertex, or
+     * intermediate points between vertices.
+     *
+     * @NOTE: We can use `[[vk::location(2)]]` to explicitly set this attribute's
+     * location
+     */
+    float2 inTexCoord;
 };
 
 /**
@@ -71,6 +80,12 @@ struct VertexOutput {
      *
      */
     float3 color;
+
+    /**
+     * @brief The point on the texture to sample when colouring this fragment.
+     *
+     */
+    float2 fragTexCoord;
 };
 
 /**
@@ -78,6 +93,12 @@ struct VertexOutput {
  *
  */
 ConstantBuffer<UModelViewProjection> uModelViewProjection;
+
+/**
+ * @brief The combined image-sampler that we'll sample from in the fragment shader.
+ *
+ */
+Sampler2D uTexture;
 
 /**
  * @brief Simple vertex shader that passes on input positions and colors as-is to
@@ -96,6 +117,7 @@ VertexOutput vertMain(VSInput input) {
         )
     );
     output.color = input.inColor;
+    output.fragTexCoord = input.inTexCoord;
 
     return output;
 }
@@ -107,6 +129,11 @@ VertexOutput vertMain(VSInput input) {
  */
 [shader("fragment")]
 float4 fragMain(VertexOutput inVert): SV_Target {
-    return float4(inVert.color, 1.0);
+    const float4 sampled = uTexture.Sample(inVert.fragTexCoord);
+    // const float4 rChannel = float4(sampled.r, 0.0, 0.0, 1.0);
+    // const float4 gChannel = float4(sampled.g, 0.0, 0.0, 1.0);
+    // const float4 bChannel = float4(sampled.b, 0.0, 0.0, 1.0);
+    // const float4 aChannel = float4(sampled.a, 0.0, 0.0, 1.0);
+    return sampled;
 }
 

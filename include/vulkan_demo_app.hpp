@@ -183,6 +183,10 @@ private:
      * @brief Creates a descriptor set layout, which describes the kind of descriptors that
      * can be bound.
      *
+     * @NOTE: A descriptor is something like an index.  It tells you that some data
+     * representing something accessible by something else is found at such and such
+     * binding point.  It does *not* hold the data itself.
+     *
      */
     void createDescriptorSetLayout();
 
