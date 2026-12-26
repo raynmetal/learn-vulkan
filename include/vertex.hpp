@@ -105,7 +105,7 @@ constexpr std::array<Vertex, 3> kVerticesTriangle {{
  * @brief 4 vertices representing the corners of a rectangle
  *
  */
-constexpr std::array<Vertex, 4> kVerticesRectangle {{
+constexpr std::array<Vertex, 8> kVerticesRectangle {{
     { // top-left
         .mPosition { -.5f, -.5f, 0.f },
         .mColor { 1.f, 0.f, 0.f },
@@ -126,11 +126,37 @@ constexpr std::array<Vertex, 4> kVerticesRectangle {{
         .mColor { 1.f, 1.f, 1.f },
         .mTexCoord { 1.f, 0.f },
     },
+
+    // TEMP
+    { // top-left
+        .mPosition { -.5f, -.5f, .5f },
+        .mColor { 1.f, 0.f, 0.f },
+        .mTexCoord { 1.f, 1.f },
+    },
+    { // top-right
+        .mPosition { .5f, -.5f, .5f },
+        .mColor { 0.f, 1.f, 0.f },
+        .mTexCoord { 0.f, 1.f }
+    },
+    { // bottom-right
+        .mPosition { .5f, .5f, .5f },
+        .mColor { 0.f, 0.f, 1.f },
+        .mTexCoord { 0.f, 0.f },
+    },
+    { // bottom-left
+        .mPosition { -.5f, .5f, .5f },
+        .mColor { 1.f, 1.f, 1.f },
+        .mTexCoord { 1.f, 0.f },
+    },
 }};
 
-constexpr std::array<uint16_t, 6> kIndicesRectangle {
+constexpr std::array<uint16_t, 12> kIndicesRectangle {
     0, 2, 1, // face - 1
     0, 3, 2, // face - 2
+
+    // TEMP
+    4, 6, 5, // face - 3
+    4, 7, 6, // face - 4
 };
 
 #endif
