@@ -184,9 +184,16 @@ void VulkanDemoApp::createSwapChain() {
     mSwapChainImages = mSwapChain.getImages();
 }
 
+bool VulkanDemoApp::UsesStencil(vk::Format depthStencilFormat) {
+    return !(
+        depthStencilFormat == vk::Format::eD32Sfloat
+        || depthStencilFormat == vk::Format::eD16Unorm
+    );
+}
+
 void VulkanDemoApp::createDepthResources() {
     const vk::Format depthFormat { findDepthFormat() };
-
+    mDepthImageFormat = depthFormat;
     for(auto i { 0 }; i < mSwapChainImages.size(); ++i) {
         auto&& [depthImage, depthImageMemory] { createImage(
             mSwapChainExtent.width,
@@ -200,7 +207,13 @@ void VulkanDemoApp::createDepthResources() {
         auto&& depthImageView { createImageView(
             depthImage,
             depthFormat,
-            vk::ImageAspectFlagBits::eDepth
+            (
+                vk::ImageAspectFlagBits::eDepth
+                | ( UsesStencil(mDepthImageFormat)?
+                    vk::ImageAspectFlagBits::eStencil
+                    : vk::ImageAspectFlagBits::eNone
+                )
+            )
         ) };
 
         mDepthImages.push_back(std::move(depthImage));
@@ -361,6 +374,17 @@ void VulkanDemoApp::createGraphicsPipeline()  {
     colorBlendingState.attachmentCount = 1;
     colorBlendingState.pAttachments = &colorBlendAttachment;
 
+    // set up depth-stencil testing state
+    vk::PipelineDepthStencilStateCreateInfo depthStencilConfig {};
+    depthStencilConfig.depthTestEnable = vk::True;
+    depthStencilConfig.depthWriteEnable = vk::True;
+    depthStencilConfig.depthCompareOp = vk::CompareOp::eLess; // lower values -> closer
+                                                              // to camera
+    depthStencilConfig.depthBoundsTestEnable = vk::False; // customizable min-max depth
+                                                          // bounds beyond which
+                                                          // fragments are discarded
+    depthStencilConfig.stencilTestEnable = vk::False;
+
     // set up storage for uniforms associated with this graphics pipeline
     vk::PipelineLayoutCreateInfo pipelineLayoutInfo {};
     pipelineLayoutInfo.setLayoutCount = 1;
@@ -369,11 +393,6 @@ void VulkanDemoApp::createGraphicsPipeline()  {
     mPipelineLayout = vk::raii::PipelineLayout{
         mDeviceLogical, pipelineLayoutInfo
     };
-
-    // specify the attachment formats used during (dynamic) rendering
-    vk::PipelineRenderingCreateInfo pipelineRenderingCreateInfo {};
-    pipelineRenderingCreateInfo.colorAttachmentCount = 1;
-    pipelineRenderingCreateInfo.pColorAttachmentFormats = &mSwapChainSurfaceFormat.format;
 
     // fill graphics pipeline create info with whatever's been gathered thus
     // far
@@ -386,12 +405,22 @@ void VulkanDemoApp::createGraphicsPipeline()  {
     graphicsPipelineCreateInfo.pRasterizationState = &rasterizationState;
     graphicsPipelineCreateInfo.pMultisampleState = &multisamplingState;
     graphicsPipelineCreateInfo.pColorBlendState = &colorBlendingState;
+    graphicsPipelineCreateInfo.pDepthStencilState = &depthStencilConfig;
     graphicsPipelineCreateInfo.pDynamicState = &dynamicStateCreateInfo;
     graphicsPipelineCreateInfo.layout = mPipelineLayout;
     graphicsPipelineCreateInfo.renderPass = nullptr; // set dynamically, hence empty
     // `.basePipelineHandle` for a base pipeline that's being overriden
     // and `.basePipelineIndex` to reference a base pipeline that will be
     // created later
+
+    // specify the attachment formats used during (dynamic) rendering
+    vk::PipelineRenderingCreateInfo pipelineRenderingCreateInfo {};
+    pipelineRenderingCreateInfo.colorAttachmentCount = 1;
+    pipelineRenderingCreateInfo.pColorAttachmentFormats = &mSwapChainSurfaceFormat.format;
+    pipelineRenderingCreateInfo.depthAttachmentFormat = mDepthImageFormat;
+    if(UsesStencil(mDepthImageFormat)) {
+        pipelineRenderingCreateInfo.stencilAttachmentFormat = mDepthImageFormat;
+    }
 
     const vk::StructureChain<
         vk::GraphicsPipelineCreateInfo, vk::PipelineRenderingCreateInfo
@@ -800,7 +829,10 @@ void VulkanDemoApp::recordCommandBuffer(uint32_t imageIndex)  {
         commandBuffer,
         mDepthImages[imageIndex],
         vk::ImageLayout::eUndefined,
-        vk::ImageLayout::eDepthAttachmentOptimal,
+        (UsesStencil(mDepthImageFormat)?
+            vk::ImageLayout::eDepthStencilAttachmentOptimal
+            :vk::ImageLayout::eDepthAttachmentOptimal
+        ),
         vk::AccessFlagBits2::eDepthStencilAttachmentWrite,
         vk::AccessFlagBits2::eDepthStencilAttachmentWrite,
         (
@@ -811,7 +843,13 @@ void VulkanDemoApp::recordCommandBuffer(uint32_t imageIndex)  {
             vk::PipelineStageFlagBits2::eEarlyFragmentTests
             | vk::PipelineStageFlagBits2::eLateFragmentTests
         ),
-        vk::ImageAspectFlagBits::eDepth
+        (
+            vk::ImageAspectFlagBits::eDepth
+            | ((UsesStencil(mDepthImageFormat))?
+                vk::ImageAspectFlagBits::eStencil
+                : vk::ImageAspectFlagBits::eNone
+            )
+        )
     );
 
     // set up the color and depth attachments
@@ -833,12 +871,15 @@ void VulkanDemoApp::recordCommandBuffer(uint32_t imageIndex)  {
     colorAttachmentInfo.storeOp = vk::AttachmentStoreOp::eStore;
     // the color used to clear the image
     colorAttachmentInfo.clearValue = clearColor;
-    vk::RenderingAttachmentInfo depthAttachmentInfo {};
-    depthAttachmentInfo.imageView = mDepthImageViews[imageIndex];
-    depthAttachmentInfo.imageLayout = vk::ImageLayout::eDepthAttachmentOptimal;
-    depthAttachmentInfo.loadOp = vk::AttachmentLoadOp::eClear;
-    depthAttachmentInfo.storeOp = vk::AttachmentStoreOp::eDontCare;
-    depthAttachmentInfo.clearValue = clearDepth;
+    vk::RenderingAttachmentInfo depthStencilAttachmentInfo {};
+    depthStencilAttachmentInfo.imageView = mDepthImageViews[imageIndex];
+    depthStencilAttachmentInfo.imageLayout = (UsesStencil(mDepthImageFormat)?
+        vk::ImageLayout::eDepthStencilAttachmentOptimal
+        : vk::ImageLayout::eDepthAttachmentOptimal
+    );
+    depthStencilAttachmentInfo.loadOp = vk::AttachmentLoadOp::eClear;
+    depthStencilAttachmentInfo.storeOp = vk::AttachmentStoreOp::eDontCare;
+    depthStencilAttachmentInfo.clearValue = clearDepth;
 
     // define rendering info, such as size of the render area
     vk::RenderingInfo renderingInfo {};
@@ -849,7 +890,7 @@ void VulkanDemoApp::recordCommandBuffer(uint32_t imageIndex)  {
     renderingInfo.layerCount = 1;
     renderingInfo.colorAttachmentCount = 1;
     renderingInfo.pColorAttachments = &colorAttachmentInfo;
-    renderingInfo.pDepthAttachment = &depthAttachmentInfo;
+    renderingInfo.pDepthAttachment = &depthStencilAttachmentInfo;
 
     // *actually* do rendering
     commandBuffer.beginRendering(renderingInfo);

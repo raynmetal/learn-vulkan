@@ -39,6 +39,8 @@ private:
         const std::vector<vk::SurfaceFormatKHR>& availableFormats
     );
 
+    static bool UsesStencil(vk::Format);
+
     /**
      * @brief Select the presentation mode best suited for the application.
      *
@@ -547,6 +549,12 @@ private:
      *
      */
     vk::SurfaceFormatKHR mSwapChainSurfaceFormat {};
+
+    /**
+     * @brief The depth image format being used with the current framebuffer.
+     *
+     */
+    vk::Format mDepthImageFormat {};
 
     /**
      * @brief The dimensions of the texture being used as a render target, in pixels.
