@@ -12,6 +12,8 @@
 #define VULKAN_HPP_HANDLE_ERROR_OUT_OF_DATE_AS_SUCCESS
 #include <vulkan/vulkan_raii.hpp>
 
+// use Vulkan's [0, 1] range for depth instead of OpenGL's [-1, 1] range with GLM
+#define GLM_FORCE_DEPTH_ZERO_TO_ONE
 #include <glm/glm.hpp>
 #include <glm/gtc/matrix_transform.hpp>
 
@@ -35,6 +37,7 @@ void VulkanDemoApp::initVulkan() {
     createLogicalDevice();
     createSwapChain();
     createImageViews();
+    createDepthResources();
     createDescriptorSetLayout();
     createGraphicsPipeline();
     createCommandPool();
@@ -181,13 +184,53 @@ void VulkanDemoApp::createSwapChain() {
     mSwapChainImages = mSwapChain.getImages();
 }
 
+bool VulkanDemoApp::UsesStencil(vk::Format depthStencilFormat) {
+    return !(
+        depthStencilFormat == vk::Format::eD32Sfloat
+        || depthStencilFormat == vk::Format::eD16Unorm
+    );
+}
+
+void VulkanDemoApp::createDepthResources() {
+    const vk::Format depthFormat { findDepthFormat() };
+    mDepthImageFormat = depthFormat;
+    for(auto i { 0 }; i < mSwapChainImages.size(); ++i) {
+        auto&& [depthImage, depthImageMemory] { createImage(
+            mSwapChainExtent.width,
+            mSwapChainExtent.height,
+            depthFormat,
+            vk::ImageTiling::eOptimal,
+            vk::ImageUsageFlagBits::eDepthStencilAttachment,
+            vk::MemoryPropertyFlagBits::eDeviceLocal
+        ) };
+
+        auto&& depthImageView { createImageView(
+            depthImage,
+            depthFormat,
+            (
+                vk::ImageAspectFlagBits::eDepth
+                | ( UsesStencil(mDepthImageFormat)?
+                    vk::ImageAspectFlagBits::eStencil
+                    : vk::ImageAspectFlagBits::eNone
+                )
+            )
+        ) };
+
+        mDepthImages.push_back(std::move(depthImage));
+        mDepthImageMemory.push_back(std::move(depthImageMemory));
+        mDepthImageViews.push_back(std::move(depthImageView));
+    }
+}
+
 void VulkanDemoApp::recreateSwapChain() {
     mDeviceLogical.waitIdle();
 
     cleanupSwapChain();
+    cleanupDepthResources();
 
     createSwapChain();
     createImageViews();
+    createDepthResources();
 }
 
 void VulkanDemoApp::createImageViews() {
@@ -195,17 +238,21 @@ void VulkanDemoApp::createImageViews() {
 
     for(const auto& image: mSwapChainImages) {
         mSwapChainImageViews.push_back(createImageView(
-            image, mSwapChainSurfaceFormat.format
+            image, mSwapChainSurfaceFormat.format, vk::ImageAspectFlagBits::eColor
         ));
     }
 }
 
-vk::raii::ImageView VulkanDemoApp::createImageView(const vk::Image& image, vk::Format format) {
+vk::raii::ImageView VulkanDemoApp::createImageView(
+    const vk::Image& image,
+    vk::Format format,
+    vk::ImageAspectFlags aspectFlags
+) {
     vk::ImageViewCreateInfo viewInfo {};
     viewInfo.image = image;
     viewInfo.viewType = vk::ImageViewType::e2D;
     viewInfo.format = format;
-    viewInfo.subresourceRange.aspectMask = vk::ImageAspectFlagBits::eColor;
+    viewInfo.subresourceRange.aspectMask = aspectFlags;
     viewInfo.subresourceRange.baseMipLevel = 0;
     viewInfo.subresourceRange.levelCount = 1;
     viewInfo.subresourceRange.baseArrayLayer = 0;
@@ -327,6 +374,17 @@ void VulkanDemoApp::createGraphicsPipeline()  {
     colorBlendingState.attachmentCount = 1;
     colorBlendingState.pAttachments = &colorBlendAttachment;
 
+    // set up depth-stencil testing state
+    vk::PipelineDepthStencilStateCreateInfo depthStencilConfig {};
+    depthStencilConfig.depthTestEnable = vk::True;
+    depthStencilConfig.depthWriteEnable = vk::True;
+    depthStencilConfig.depthCompareOp = vk::CompareOp::eLess; // lower values -> closer
+                                                              // to camera
+    depthStencilConfig.depthBoundsTestEnable = vk::False; // customizable min-max depth
+                                                          // bounds beyond which
+                                                          // fragments are discarded
+    depthStencilConfig.stencilTestEnable = vk::False;
+
     // set up storage for uniforms associated with this graphics pipeline
     vk::PipelineLayoutCreateInfo pipelineLayoutInfo {};
     pipelineLayoutInfo.setLayoutCount = 1;
@@ -335,11 +393,6 @@ void VulkanDemoApp::createGraphicsPipeline()  {
     mPipelineLayout = vk::raii::PipelineLayout{
         mDeviceLogical, pipelineLayoutInfo
     };
-
-    // specify the attachment formats used during (dynamic) rendering
-    vk::PipelineRenderingCreateInfo pipelineRenderingCreateInfo {};
-    pipelineRenderingCreateInfo.colorAttachmentCount = 1;
-    pipelineRenderingCreateInfo.pColorAttachmentFormats = &mSwapChainSurfaceFormat.format;
 
     // fill graphics pipeline create info with whatever's been gathered thus
     // far
@@ -352,12 +405,22 @@ void VulkanDemoApp::createGraphicsPipeline()  {
     graphicsPipelineCreateInfo.pRasterizationState = &rasterizationState;
     graphicsPipelineCreateInfo.pMultisampleState = &multisamplingState;
     graphicsPipelineCreateInfo.pColorBlendState = &colorBlendingState;
+    graphicsPipelineCreateInfo.pDepthStencilState = &depthStencilConfig;
     graphicsPipelineCreateInfo.pDynamicState = &dynamicStateCreateInfo;
     graphicsPipelineCreateInfo.layout = mPipelineLayout;
     graphicsPipelineCreateInfo.renderPass = nullptr; // set dynamically, hence empty
     // `.basePipelineHandle` for a base pipeline that's being overriden
     // and `.basePipelineIndex` to reference a base pipeline that will be
     // created later
+
+    // specify the attachment formats used during (dynamic) rendering
+    vk::PipelineRenderingCreateInfo pipelineRenderingCreateInfo {};
+    pipelineRenderingCreateInfo.colorAttachmentCount = 1;
+    pipelineRenderingCreateInfo.pColorAttachmentFormats = &mSwapChainSurfaceFormat.format;
+    pipelineRenderingCreateInfo.depthAttachmentFormat = mDepthImageFormat;
+    if(UsesStencil(mDepthImageFormat)) {
+        pipelineRenderingCreateInfo.stencilAttachmentFormat = mDepthImageFormat;
+    }
 
     const vk::StructureChain<
         vk::GraphicsPipelineCreateInfo, vk::PipelineRenderingCreateInfo
@@ -480,7 +543,8 @@ void VulkanDemoApp::createTextureImage() {
                 {},
                 vk::AccessFlagBits2::eTransferWrite,
                 vk::PipelineStageFlagBits2::eTopOfPipe,
-                vk::PipelineStageFlagBits2::eTransfer
+                vk::PipelineStageFlagBits2::eTransfer,
+                vk::ImageAspectFlagBits::eColor
             );
 
             // copy pixel data into image
@@ -501,14 +565,17 @@ void VulkanDemoApp::createTextureImage() {
                 vk::AccessFlagBits2::eTransferWrite,
                 vk::AccessFlagBits2::eShaderRead,
                 vk::PipelineStageFlagBits2::eTransfer,
-                vk::PipelineStageFlagBits2::eFragmentShader
+                vk::PipelineStageFlagBits2::eFragmentShader,
+                vk::ImageAspectFlagBits::eColor
             );
         }
     );
 }
 
 void VulkanDemoApp::createTextureImageView() {
-    mTextureImageView = createImageView(mTextureImage, vk::Format::eR8G8B8A8Srgb);
+    mTextureImageView = createImageView(
+        mTextureImage, vk::Format::eR8G8B8A8Srgb, vk::ImageAspectFlagBits::eColor
+    );
 }
 
 void VulkanDemoApp::createTextureSampler() {
@@ -755,26 +822,66 @@ void VulkanDemoApp::recordCommandBuffer(uint32_t imageIndex)  {
         {},
         vk::AccessFlagBits2::eColorAttachmentWrite,
         vk::PipelineStageFlagBits2::eColorAttachmentOutput,
-        vk::PipelineStageFlagBits2::eColorAttachmentOutput
+        vk::PipelineStageFlagBits2::eColorAttachmentOutput,
+        vk::ImageAspectFlagBits::eColor
+    );
+    recordImageLayoutTransition(
+        commandBuffer,
+        mDepthImages[imageIndex],
+        vk::ImageLayout::eUndefined,
+        (UsesStencil(mDepthImageFormat)?
+            vk::ImageLayout::eDepthStencilAttachmentOptimal
+            :vk::ImageLayout::eDepthAttachmentOptimal
+        ),
+        vk::AccessFlagBits2::eDepthStencilAttachmentWrite,
+        vk::AccessFlagBits2::eDepthStencilAttachmentWrite,
+        (
+            vk::PipelineStageFlagBits2::eEarlyFragmentTests
+            | vk::PipelineStageFlagBits2::eLateFragmentTests
+        ),
+        (
+            vk::PipelineStageFlagBits2::eEarlyFragmentTests
+            | vk::PipelineStageFlagBits2::eLateFragmentTests
+        ),
+        (
+            vk::ImageAspectFlagBits::eDepth
+            | ((UsesStencil(mDepthImageFormat))?
+                vk::ImageAspectFlagBits::eStencil
+                : vk::ImageAspectFlagBits::eNone
+            )
+        )
     );
 
-    // set up the color attachment
+    // set up the color and depth attachments
     const vk::ClearValue clearColor { vk::ClearColorValue{
         0.f, 0.f, 0.f, 1.f
     } };
-    vk::RenderingAttachmentInfo attachmentInfo {};
+    const vk::ClearValue clearDepth { vk::ClearDepthStencilValue {
+        1.f, // depth clear value
+        0,   // stencil clear value
+    } };
+    vk::RenderingAttachmentInfo colorAttachmentInfo {};
     // which image view will be rendered to
-    attachmentInfo.imageView = mSwapChainImageViews[imageIndex];
+    colorAttachmentInfo.imageView = mSwapChainImageViews[imageIndex];
     // the layout the attachment is expected to be in
-    attachmentInfo.imageLayout = vk::ImageLayout::eColorAttachmentOptimal;
+    colorAttachmentInfo.imageLayout = vk::ImageLayout::eColorAttachmentOptimal;
     // clear the image before rendering
-    attachmentInfo.loadOp = vk::AttachmentLoadOp::eClear;
+    colorAttachmentInfo.loadOp = vk::AttachmentLoadOp::eClear;
     // push new values to image after rendering
-    attachmentInfo.storeOp = vk::AttachmentStoreOp::eStore;
+    colorAttachmentInfo.storeOp = vk::AttachmentStoreOp::eStore;
     // the color used to clear the image
-    attachmentInfo.clearValue = clearColor;
+    colorAttachmentInfo.clearValue = clearColor;
+    vk::RenderingAttachmentInfo depthStencilAttachmentInfo {};
+    depthStencilAttachmentInfo.imageView = mDepthImageViews[imageIndex];
+    depthStencilAttachmentInfo.imageLayout = (UsesStencil(mDepthImageFormat)?
+        vk::ImageLayout::eDepthStencilAttachmentOptimal
+        : vk::ImageLayout::eDepthAttachmentOptimal
+    );
+    depthStencilAttachmentInfo.loadOp = vk::AttachmentLoadOp::eClear;
+    depthStencilAttachmentInfo.storeOp = vk::AttachmentStoreOp::eDontCare;
+    depthStencilAttachmentInfo.clearValue = clearDepth;
 
-    // define  rendering info, such as size of the render area
+    // define rendering info, such as size of the render area
     vk::RenderingInfo renderingInfo {};
     renderingInfo.renderArea = vk::Rect2D {
         {0, 0}, // offset
@@ -782,7 +889,8 @@ void VulkanDemoApp::recordCommandBuffer(uint32_t imageIndex)  {
     };
     renderingInfo.layerCount = 1;
     renderingInfo.colorAttachmentCount = 1;
-    renderingInfo.pColorAttachments = &attachmentInfo;
+    renderingInfo.pColorAttachments = &colorAttachmentInfo;
+    renderingInfo.pDepthAttachment = &depthStencilAttachmentInfo;
 
     // *actually* do rendering
     commandBuffer.beginRendering(renderingInfo);
@@ -842,7 +950,8 @@ void VulkanDemoApp::recordCommandBuffer(uint32_t imageIndex)  {
         vk::AccessFlagBits2::eColorAttachmentWrite,
         {},
         vk::PipelineStageFlagBits2::eColorAttachmentOutput,
-        vk::PipelineStageFlagBits2::eBottomOfPipe
+        vk::PipelineStageFlagBits2::eBottomOfPipe,
+        vk::ImageAspectFlagBits::eColor
     );
 
     // end recording of GPU commands to buffer
@@ -857,7 +966,8 @@ void VulkanDemoApp::recordImageLayoutTransition(
     vk::AccessFlags2 srcAccessMask,
     vk::AccessFlags2 dstAccessMask,
     vk::PipelineStageFlags2 srcStageMask,
-    vk::PipelineStageFlags2 dstStageMask
+    vk::PipelineStageFlags2 dstStageMask,
+    vk::ImageAspectFlags imageAspectFlags
 ) {
     vk::ImageMemoryBarrier2 barrier {};
     barrier.srcStageMask = srcStageMask;
@@ -869,7 +979,7 @@ void VulkanDemoApp::recordImageLayoutTransition(
     barrier.srcQueueFamilyIndex = vk::QueueFamilyIgnored;
     barrier.dstQueueFamilyIndex = vk::QueueFamilyIgnored;
     barrier.image = image;
-    barrier.subresourceRange.aspectMask = vk::ImageAspectFlagBits::eColor;
+    barrier.subresourceRange.aspectMask = imageAspectFlags;
     barrier.subresourceRange.baseMipLevel = 0;
     barrier.subresourceRange.levelCount = 1;
     barrier.subresourceRange.baseArrayLayer = 0;
@@ -1208,6 +1318,12 @@ void VulkanDemoApp::cleanupSwapChain() {
     mSwapChain = nullptr;
 }
 
+void VulkanDemoApp::cleanupDepthResources() {
+    mDepthImageViews.clear();
+    mDepthImageMemory.clear();
+    mDepthImages.clear();
+}
+
 void VulkanDemoApp::drawFrame() {
     // await the signaling of the fence, indicating that the command
     // commands from the last batch of work have been processed, and
@@ -1339,6 +1455,42 @@ vk::PresentModeKHR VulkanDemoApp::ChooseSwapPresentMode(const std::vector<vk::Pr
     };
 
     return supportsMailbox? vk::PresentModeKHR::eMailbox: vk::PresentModeKHR::eFifo;
+}
+
+vk::Format VulkanDemoApp::findSupportedFormat(
+    const std::vector<vk::Format> &candidates,
+    vk::ImageTiling tiling,
+    vk::FormatFeatureFlags features
+) {
+    for(const auto format: candidates) {
+        const vk::FormatProperties props { mDevicePhysical.getFormatProperties(format) };
+        if(
+            (
+                tiling == vk::ImageTiling::eLinear
+                && (props.linearTilingFeatures&features) == features
+            ) || (
+                tiling == vk::ImageTiling::eOptimal
+                && (props.optimalTilingFeatures&features) == features
+            )
+        ) {
+            return format;
+        }
+    }
+
+    throw std::runtime_error("Failed to find supported format!");
+}
+
+vk::Format VulkanDemoApp::findDepthFormat() {
+    return findSupportedFormat(
+        {
+            vk::Format::eD32SfloatS8Uint, // high resolution depth with stencil
+            vk::Format::eD24UnormS8Uint,  // smaller depth, with stencil
+            vk::Format::eD32Sfloat,       // high res depth but no stencil
+        },
+        vk::ImageTiling::eOptimal, // best for sampling, writing
+        vk::FormatFeatureFlagBits::eDepthStencilAttachment // can be used as depth-
+                                                           // stencil attachment
+    );
 }
 
 vk::Extent2D VulkanDemoApp::chooseSwapExtent(const vk::SurfaceCapabilitiesKHR& capabilities) {

@@ -9,7 +9,7 @@ struct VSInput {
      * @NOTE: We can use `[[vk::location(0)]]` to explicitly set this attribute's
      * location.
      */
-    float2 inPosition;
+    float3 inPosition;
 
     /**
      * @brief The color of this vertex, to be interpolated with colors of other
@@ -112,7 +112,7 @@ VertexOutput vertMain(VSInput input) {
     output.position = mul(
         uModelViewProjection.projection, mul(
             uModelViewProjection.view, mul(
-                uModelViewProjection.model, float4(input.inPosition, 0.0, 1.0)
+                uModelViewProjection.model, float4(input.inPosition, 1.0)
             )
         )
     );

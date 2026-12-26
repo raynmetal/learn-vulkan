@@ -39,6 +39,8 @@ private:
         const std::vector<vk::SurfaceFormatKHR>& availableFormats
     );
 
+    static bool UsesStencil(vk::Format);
+
     /**
      * @brief Select the presentation mode best suited for the application.
      *
@@ -66,6 +68,21 @@ private:
      *
      */
     uint32_t findMemoryType(uint32_t typeFilter, vk::MemoryPropertyFlags memoryPropertyFlags);
+
+    /**
+     * @brief Finds, amongst pixel formats we want, which pixel format is supported by
+     * the backing GPU hardware.
+     *
+     * @returns First pixel format in the list supported by the underlying hardware.
+     */
+    vk::Format findSupportedFormat(const std::vector<vk::Format>& candidates, vk::ImageTiling tiling, vk::FormatFeatureFlags features);
+
+    /**
+     * @brief Finds pixel format supported by hardware suitable for rendering, ideally
+     * with stencil support, with optimal tiling.
+     *
+     */
+    vk::Format findDepthFormat();
 
     /**
      * @brief Select the resolution of the swap chain images, usually the resolution of the
@@ -117,6 +134,12 @@ private:
     void cleanupSwapChain();
 
     /**
+     * @brief Clears allocated depth resources (images, memory, views).
+     *
+     */
+    void cleanupDepthResources();
+
+    /**
      * @brief Perform rendering commands as necessary per our rendering pipeline.
      *
      * Drawing a frame is comprised of the following steps:
@@ -148,6 +171,13 @@ private:
     void createSwapChain();
 
     /**
+     * @brief Creates an array of depth-stencil images to be used along with the
+     * swapchain images being rendered to.
+     *
+     */
+    void createDepthResources();
+
+    /**
      * @brief Recreates swap chain, necessary for e.g., when the size of the window or
      * the application's display mode changes.
      *
@@ -160,7 +190,6 @@ private:
      *
      */
     void pickPhysicalDevice();
-
 
     /**
      * @brief Creates a logical device exposing the capabilities of the selected
@@ -304,7 +333,8 @@ private:
         vk::AccessFlags2 srcAccessMask,
         vk::AccessFlags2 dstAccessMask,
         vk::PipelineStageFlags2 srcStageMask,
-        vk::PipelineStageFlags2 dstStageMask
+        vk::PipelineStageFlags2 dstStageMask,
+        vk::ImageAspectFlags imageAspectFlags
     );
 
     /**
@@ -380,7 +410,11 @@ private:
      * @brief Creates a view into an image that requires few customizations.
      *
      */
-    vk::raii::ImageView createImageView(const vk::Image& image, vk::Format format);
+    vk::raii::ImageView createImageView(
+        const vk::Image& image,
+        vk::Format format,
+        vk::ImageAspectFlags aspectFlags
+    );
 
     /**
      * @brief Copies the contents of one buffer to another
@@ -491,11 +525,36 @@ private:
     std::vector<vk::raii::ImageView> mSwapChainImageViews {};
 
     /**
+     * @brief List of 2D textures representing depth buffers, each associated with the
+     * swap chain image at the same index.
+     *
+     */
+    std::vector<vk::raii::Image> mDepthImages {};
+
+    /**
+     * @brief Memory allocated to each of our depth images.
+     *
+     */
+    std::vector<vk::raii::DeviceMemory> mDepthImageMemory {};
+
+    /**
+     * @brief Image views used to access each of the allocated depth buffers.
+     *
+     */
+    std::vector<vk::raii::ImageView> mDepthImageViews {};
+
+    /**
      * @brief The chosen format for our surface, usually 8 bits per color channel
      * in non-linear space.
      *
      */
     vk::SurfaceFormatKHR mSwapChainSurfaceFormat {};
+
+    /**
+     * @brief The depth image format being used with the current framebuffer.
+     *
+     */
+    vk::Format mDepthImageFormat {};
 
     /**
      * @brief The dimensions of the texture being used as a render target, in pixels.
