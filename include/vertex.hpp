@@ -18,7 +18,7 @@ struct Vertex {
      * @brief The position of the vertex.
      *
      */
-    alignas(8) glm::vec2 mPosition {};
+    alignas(16) glm::vec3 mPosition {};
 
     /**
      * @brief The color of the vertex.
@@ -58,7 +58,7 @@ struct Vertex {
         // the array in which this attribute is available
         position.binding = 0;
         // the format of the data.  Here we have 2 signed floats
-        position.format = vk::Format::eR32G32Sfloat;
+        position.format = vk::Format::eR32G32B32Sfloat;
         // relative to the start address of a vertex's data in an array, the
         // offset of this attribute in bytes
         position.offset = offsetof(Vertex, mPosition);
@@ -85,17 +85,17 @@ struct Vertex {
  */
 constexpr std::array<Vertex, 3> kVerticesTriangle {{
     { // top
-        .mPosition { 0.f, -.5f },
+        .mPosition { 0.f, -.5f, 0.f },
         .mColor { 1.f, 0.f, 0.f },
         .mTexCoord { .5f, 1.f },
     },
     { // bottom-right
-        .mPosition { .5f, .5f },
+        .mPosition { .5f, .5f, 0.f },
         .mColor { 0.f, 1.f, 0.f },
         .mTexCoord { 0.f, 0.f },
     },
     { // bottom-left
-        .mPosition { -.5f, .5f },
+        .mPosition { -.5f, .5f, 0.f },
         .mColor { 0.f, 0.f, 1.f },
         .mTexCoord { 1.f, 0.f },
     },
@@ -107,22 +107,22 @@ constexpr std::array<Vertex, 3> kVerticesTriangle {{
  */
 constexpr std::array<Vertex, 4> kVerticesRectangle {{
     { // top-left
-        .mPosition { -.5f, -.5f},
+        .mPosition { -.5f, -.5f, 0.f },
         .mColor { 1.f, 0.f, 0.f },
         .mTexCoord { 1.f, 1.f },
     },
     { // top-right
-        .mPosition { .5f, -.5f},
+        .mPosition { .5f, -.5f, 0.f },
         .mColor { 0.f, 1.f, 0.f },
         .mTexCoord { 0.f, 1.f }
     },
     { // bottom-right
-        .mPosition { .5f, .5f },
+        .mPosition { .5f, .5f, 0.f },
         .mColor { 0.f, 0.f, 1.f },
         .mTexCoord { 0.f, 0.f },
     },
     { // bottom-left
-        .mPosition { -.5f, .5f },
+        .mPosition { -.5f, .5f, 0.f },
         .mColor { 1.f, 1.f, 1.f },
         .mTexCoord { 1.f, 0.f },
     },
