@@ -12,6 +12,8 @@
 #define VULKAN_HPP_HANDLE_ERROR_OUT_OF_DATE_AS_SUCCESS
 #include <vulkan/vulkan_raii.hpp>
 
+// use Vulkan's [0, 1] range for depth instead of OpenGL's [-1, 1] range with GLM
+#define GLM_FORCE_DEPTH_ZERO_TO_ONE
 #include <glm/glm.hpp>
 #include <glm/gtc/matrix_transform.hpp>
 
@@ -34,6 +36,7 @@ void VulkanDemoApp::initVulkan() {
     pickPhysicalDevice();
     createLogicalDevice();
     createSwapChain();
+    createDepthResources();
     createImageViews();
     createDescriptorSetLayout();
     createGraphicsPipeline();
@@ -179,6 +182,9 @@ void VulkanDemoApp::createSwapChain() {
     // actually create and store reference to the swap chain and its images
     mSwapChain = vk::raii::SwapchainKHR{ mDeviceLogical, swapChainCreateInfo };
     mSwapChainImages = mSwapChain.getImages();
+}
+
+void VulkanDemoApp::createDepthResources() {
 }
 
 void VulkanDemoApp::recreateSwapChain() {
@@ -1339,6 +1345,42 @@ vk::PresentModeKHR VulkanDemoApp::ChooseSwapPresentMode(const std::vector<vk::Pr
     };
 
     return supportsMailbox? vk::PresentModeKHR::eMailbox: vk::PresentModeKHR::eFifo;
+}
+
+vk::Format VulkanDemoApp::findSupportedFormat(
+    const std::vector<vk::Format> &candidates,
+    vk::ImageTiling tiling,
+    vk::FormatFeatureFlags features
+) {
+    for(const auto format: candidates) {
+        const vk::FormatProperties props { mDevicePhysical.getFormatProperties(format) };
+        if(
+            (
+                tiling == vk::ImageTiling::eLinear
+                && (props.linearTilingFeatures&features) == features
+            ) || (
+                tiling == vk::ImageTiling::eOptimal
+                && (props.optimalTilingFeatures&features) == features
+            )
+        ) {
+            return format;
+        }
+    }
+
+    throw std::runtime_error("Failed to find supported format!");
+}
+
+vk::Format VulkanDemoApp::findDepthFormat() {
+    return findSupportedFormat(
+        {
+            vk::Format::eD32SfloatS8Uint, // high resolution depth with stencil
+            vk::Format::eD24UnormS8Uint,  // smaller depth, with stencil
+            vk::Format::eD32Sfloat,       // high res depth but no stencil
+        },
+        vk::ImageTiling::eOptimal, // best for sampling, writing
+        vk::FormatFeatureFlagBits::eDepthStencilAttachment // can be used as depth-
+                                                           // stencil attachment
+    );
 }
 
 vk::Extent2D VulkanDemoApp::chooseSwapExtent(const vk::SurfaceCapabilitiesKHR& capabilities) {

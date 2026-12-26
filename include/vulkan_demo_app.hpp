@@ -68,6 +68,21 @@ private:
     uint32_t findMemoryType(uint32_t typeFilter, vk::MemoryPropertyFlags memoryPropertyFlags);
 
     /**
+     * @brief Finds, amongst pixel formats we want, which pixel format is supported by
+     * the backing GPU hardware.
+     *
+     * @returns First pixel format in the list supported by the underlying hardware.
+     */
+    vk::Format findSupportedFormat(const std::vector<vk::Format>& candidates, vk::ImageTiling tiling, vk::FormatFeatureFlags features);
+
+    /**
+     * @brief Finds pixel format supported by hardware suitable for rendering, ideally
+     * with stencil support, with optimal tiling.
+     *
+     */
+    vk::Format findDepthFormat();
+
+    /**
      * @brief Select the resolution of the swap chain images, usually the resolution of the
      * allocated window in pixels.
      *
@@ -148,6 +163,13 @@ private:
     void createSwapChain();
 
     /**
+     * @brief Creates an array of depth-stencil images to be used along with the
+     * swapchain images being rendered to.
+     *
+     */
+    void createDepthResources();
+
+    /**
      * @brief Recreates swap chain, necessary for e.g., when the size of the window or
      * the application's display mode changes.
      *
@@ -160,7 +182,6 @@ private:
      *
      */
     void pickPhysicalDevice();
-
 
     /**
      * @brief Creates a logical device exposing the capabilities of the selected
