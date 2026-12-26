@@ -7,6 +7,12 @@ Maybe more afterwards.
 
 ## Progress Screenshots
 
+<img width="1153" height="950" alt="image" src="https://github.com/user-attachments/assets/8121a006-d54e-44e3-81c9-3f57f6fcee53" />
+
+_Chapter 4 - Depth Buffering_
+
+---
+
 <img width="1518" height="1070" alt="image" src="https://github.com/user-attachments/assets/a5249fa3-a325-4de4-8428-451eca498753" />
 
 _Chapter 3 - Texture Mapping_
