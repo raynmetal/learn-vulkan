@@ -132,6 +132,12 @@ private:
     void cleanupSwapChain();
 
     /**
+     * @brief Clears allocated depth resources (images, memory, views).
+     *
+     */
+    void cleanupDepthResources();
+
+    /**
      * @brief Perform rendering commands as necessary per our rendering pipeline.
      *
      * Drawing a frame is comprised of the following steps:
@@ -325,7 +331,8 @@ private:
         vk::AccessFlags2 srcAccessMask,
         vk::AccessFlags2 dstAccessMask,
         vk::PipelineStageFlags2 srcStageMask,
-        vk::PipelineStageFlags2 dstStageMask
+        vk::PipelineStageFlags2 dstStageMask,
+        vk::ImageAspectFlags imageAspectFlags
     );
 
     /**
@@ -401,7 +408,11 @@ private:
      * @brief Creates a view into an image that requires few customizations.
      *
      */
-    vk::raii::ImageView createImageView(const vk::Image& image, vk::Format format);
+    vk::raii::ImageView createImageView(
+        const vk::Image& image,
+        vk::Format format,
+        vk::ImageAspectFlags aspectFlags
+    );
 
     /**
      * @brief Copies the contents of one buffer to another
@@ -510,6 +521,25 @@ private:
      *
      */
     std::vector<vk::raii::ImageView> mSwapChainImageViews {};
+
+    /**
+     * @brief List of 2D textures representing depth buffers, each associated with the
+     * swap chain image at the same index.
+     *
+     */
+    std::vector<vk::raii::Image> mDepthImages {};
+
+    /**
+     * @brief Memory allocated to each of our depth images.
+     *
+     */
+    std::vector<vk::raii::DeviceMemory> mDepthImageMemory {};
+
+    /**
+     * @brief Image views used to access each of the allocated depth buffers.
+     *
+     */
+    std::vector<vk::raii::ImageView> mDepthImageViews {};
 
     /**
      * @brief The chosen format for our surface, usually 8 bits per color channel

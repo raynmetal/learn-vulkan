@@ -36,8 +36,8 @@ void VulkanDemoApp::initVulkan() {
     pickPhysicalDevice();
     createLogicalDevice();
     createSwapChain();
-    createDepthResources();
     createImageViews();
+    createDepthResources();
     createDescriptorSetLayout();
     createGraphicsPipeline();
     createCommandPool();
@@ -185,15 +185,39 @@ void VulkanDemoApp::createSwapChain() {
 }
 
 void VulkanDemoApp::createDepthResources() {
+    const vk::Format depthFormat { findDepthFormat() };
+
+    for(auto i { 0 }; i < mSwapChainImages.size(); ++i) {
+        auto&& [depthImage, depthImageMemory] { createImage(
+            mSwapChainExtent.width,
+            mSwapChainExtent.height,
+            depthFormat,
+            vk::ImageTiling::eOptimal,
+            vk::ImageUsageFlagBits::eDepthStencilAttachment,
+            vk::MemoryPropertyFlagBits::eDeviceLocal
+        ) };
+
+        auto&& depthImageView { createImageView(
+            depthImage,
+            depthFormat,
+            vk::ImageAspectFlagBits::eDepth
+        ) };
+
+        mDepthImages.push_back(std::move(depthImage));
+        mDepthImageMemory.push_back(std::move(depthImageMemory));
+        mDepthImageViews.push_back(std::move(depthImageView));
+    }
 }
 
 void VulkanDemoApp::recreateSwapChain() {
     mDeviceLogical.waitIdle();
 
     cleanupSwapChain();
+    cleanupDepthResources();
 
     createSwapChain();
     createImageViews();
+    createDepthResources();
 }
 
 void VulkanDemoApp::createImageViews() {
@@ -201,17 +225,21 @@ void VulkanDemoApp::createImageViews() {
 
     for(const auto& image: mSwapChainImages) {
         mSwapChainImageViews.push_back(createImageView(
-            image, mSwapChainSurfaceFormat.format
+            image, mSwapChainSurfaceFormat.format, vk::ImageAspectFlagBits::eColor
         ));
     }
 }
 
-vk::raii::ImageView VulkanDemoApp::createImageView(const vk::Image& image, vk::Format format) {
+vk::raii::ImageView VulkanDemoApp::createImageView(
+    const vk::Image& image,
+    vk::Format format,
+    vk::ImageAspectFlags aspectFlags
+) {
     vk::ImageViewCreateInfo viewInfo {};
     viewInfo.image = image;
     viewInfo.viewType = vk::ImageViewType::e2D;
     viewInfo.format = format;
-    viewInfo.subresourceRange.aspectMask = vk::ImageAspectFlagBits::eColor;
+    viewInfo.subresourceRange.aspectMask = aspectFlags;
     viewInfo.subresourceRange.baseMipLevel = 0;
     viewInfo.subresourceRange.levelCount = 1;
     viewInfo.subresourceRange.baseArrayLayer = 0;
@@ -486,7 +514,8 @@ void VulkanDemoApp::createTextureImage() {
                 {},
                 vk::AccessFlagBits2::eTransferWrite,
                 vk::PipelineStageFlagBits2::eTopOfPipe,
-                vk::PipelineStageFlagBits2::eTransfer
+                vk::PipelineStageFlagBits2::eTransfer,
+                vk::ImageAspectFlagBits::eColor
             );
 
             // copy pixel data into image
@@ -507,14 +536,17 @@ void VulkanDemoApp::createTextureImage() {
                 vk::AccessFlagBits2::eTransferWrite,
                 vk::AccessFlagBits2::eShaderRead,
                 vk::PipelineStageFlagBits2::eTransfer,
-                vk::PipelineStageFlagBits2::eFragmentShader
+                vk::PipelineStageFlagBits2::eFragmentShader,
+                vk::ImageAspectFlagBits::eColor
             );
         }
     );
 }
 
 void VulkanDemoApp::createTextureImageView() {
-    mTextureImageView = createImageView(mTextureImage, vk::Format::eR8G8B8A8Srgb);
+    mTextureImageView = createImageView(
+        mTextureImage, vk::Format::eR8G8B8A8Srgb, vk::ImageAspectFlagBits::eColor
+    );
 }
 
 void VulkanDemoApp::createTextureSampler() {
@@ -761,26 +793,54 @@ void VulkanDemoApp::recordCommandBuffer(uint32_t imageIndex)  {
         {},
         vk::AccessFlagBits2::eColorAttachmentWrite,
         vk::PipelineStageFlagBits2::eColorAttachmentOutput,
-        vk::PipelineStageFlagBits2::eColorAttachmentOutput
+        vk::PipelineStageFlagBits2::eColorAttachmentOutput,
+        vk::ImageAspectFlagBits::eColor
+    );
+    recordImageLayoutTransition(
+        commandBuffer,
+        mDepthImages[imageIndex],
+        vk::ImageLayout::eUndefined,
+        vk::ImageLayout::eDepthAttachmentOptimal,
+        vk::AccessFlagBits2::eDepthStencilAttachmentWrite,
+        vk::AccessFlagBits2::eDepthStencilAttachmentWrite,
+        (
+            vk::PipelineStageFlagBits2::eEarlyFragmentTests
+            | vk::PipelineStageFlagBits2::eLateFragmentTests
+        ),
+        (
+            vk::PipelineStageFlagBits2::eEarlyFragmentTests
+            | vk::PipelineStageFlagBits2::eLateFragmentTests
+        ),
+        vk::ImageAspectFlagBits::eDepth
     );
 
-    // set up the color attachment
+    // set up the color and depth attachments
     const vk::ClearValue clearColor { vk::ClearColorValue{
         0.f, 0.f, 0.f, 1.f
     } };
-    vk::RenderingAttachmentInfo attachmentInfo {};
+    const vk::ClearValue clearDepth { vk::ClearDepthStencilValue {
+        1.f, // depth clear value
+        0,   // stencil clear value
+    } };
+    vk::RenderingAttachmentInfo colorAttachmentInfo {};
     // which image view will be rendered to
-    attachmentInfo.imageView = mSwapChainImageViews[imageIndex];
+    colorAttachmentInfo.imageView = mSwapChainImageViews[imageIndex];
     // the layout the attachment is expected to be in
-    attachmentInfo.imageLayout = vk::ImageLayout::eColorAttachmentOptimal;
+    colorAttachmentInfo.imageLayout = vk::ImageLayout::eColorAttachmentOptimal;
     // clear the image before rendering
-    attachmentInfo.loadOp = vk::AttachmentLoadOp::eClear;
+    colorAttachmentInfo.loadOp = vk::AttachmentLoadOp::eClear;
     // push new values to image after rendering
-    attachmentInfo.storeOp = vk::AttachmentStoreOp::eStore;
+    colorAttachmentInfo.storeOp = vk::AttachmentStoreOp::eStore;
     // the color used to clear the image
-    attachmentInfo.clearValue = clearColor;
+    colorAttachmentInfo.clearValue = clearColor;
+    vk::RenderingAttachmentInfo depthAttachmentInfo {};
+    depthAttachmentInfo.imageView = mDepthImageViews[imageIndex];
+    depthAttachmentInfo.imageLayout = vk::ImageLayout::eDepthAttachmentOptimal;
+    depthAttachmentInfo.loadOp = vk::AttachmentLoadOp::eClear;
+    depthAttachmentInfo.storeOp = vk::AttachmentStoreOp::eDontCare;
+    depthAttachmentInfo.clearValue = clearDepth;
 
-    // define  rendering info, such as size of the render area
+    // define rendering info, such as size of the render area
     vk::RenderingInfo renderingInfo {};
     renderingInfo.renderArea = vk::Rect2D {
         {0, 0}, // offset
@@ -788,7 +848,8 @@ void VulkanDemoApp::recordCommandBuffer(uint32_t imageIndex)  {
     };
     renderingInfo.layerCount = 1;
     renderingInfo.colorAttachmentCount = 1;
-    renderingInfo.pColorAttachments = &attachmentInfo;
+    renderingInfo.pColorAttachments = &colorAttachmentInfo;
+    renderingInfo.pDepthAttachment = &depthAttachmentInfo;
 
     // *actually* do rendering
     commandBuffer.beginRendering(renderingInfo);
@@ -848,7 +909,8 @@ void VulkanDemoApp::recordCommandBuffer(uint32_t imageIndex)  {
         vk::AccessFlagBits2::eColorAttachmentWrite,
         {},
         vk::PipelineStageFlagBits2::eColorAttachmentOutput,
-        vk::PipelineStageFlagBits2::eBottomOfPipe
+        vk::PipelineStageFlagBits2::eBottomOfPipe,
+        vk::ImageAspectFlagBits::eColor
     );
 
     // end recording of GPU commands to buffer
@@ -863,7 +925,8 @@ void VulkanDemoApp::recordImageLayoutTransition(
     vk::AccessFlags2 srcAccessMask,
     vk::AccessFlags2 dstAccessMask,
     vk::PipelineStageFlags2 srcStageMask,
-    vk::PipelineStageFlags2 dstStageMask
+    vk::PipelineStageFlags2 dstStageMask,
+    vk::ImageAspectFlags imageAspectFlags
 ) {
     vk::ImageMemoryBarrier2 barrier {};
     barrier.srcStageMask = srcStageMask;
@@ -875,7 +938,7 @@ void VulkanDemoApp::recordImageLayoutTransition(
     barrier.srcQueueFamilyIndex = vk::QueueFamilyIgnored;
     barrier.dstQueueFamilyIndex = vk::QueueFamilyIgnored;
     barrier.image = image;
-    barrier.subresourceRange.aspectMask = vk::ImageAspectFlagBits::eColor;
+    barrier.subresourceRange.aspectMask = imageAspectFlags;
     barrier.subresourceRange.baseMipLevel = 0;
     barrier.subresourceRange.levelCount = 1;
     barrier.subresourceRange.baseArrayLayer = 0;
@@ -1212,6 +1275,12 @@ void VulkanDemoApp::cleanup() {
 void VulkanDemoApp::cleanupSwapChain() {
     mSwapChainImageViews.clear();
     mSwapChain = nullptr;
+}
+
+void VulkanDemoApp::cleanupDepthResources() {
+    mDepthImageViews.clear();
+    mDepthImageMemory.clear();
+    mDepthImages.clear();
 }
 
 void VulkanDemoApp::drawFrame() {
