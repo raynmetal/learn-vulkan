@@ -1,4 +1,4 @@
-# Learning Vulkan
+# Learn Vulkan
 
 ## About
 
@@ -34,3 +34,22 @@ _Chapter 1 - Vertex Buffers_
 <img width="1513" height="1080" alt="Screenshot_20261205_155825" src="https://github.com/user-attachments/assets/447617d7-3087-40bb-b173-22374ed5aa24" />
 
 _Chapter 0 - Hello Triangle_
+
+## LICENSE
+
+[raynmetal/learn-vulkan](https://www.github.com/raynmetal/learn-vulkan) is distributed
+under the terms of the [MIT license.](LICENSE.txt)
+
+This program makes extensive use of the following libraries and assets, licensed
+separately:
+
+- [SDL](https://www.libsdl.org/)
+
+- [SDL Image](https://github.com/libsdl-org/SDL_image)
+
+- [GLM](https://github.com/g-truc/glm)
+
+- [Assimp](https://github.com/assimp/assimp)
+
+- [The Mill by cotman sam (CC-BY-NC-4.0)](https://sketchfab.com/3d-models/the-mill-485266e0d43e46a7bc7850d3d957571a)
+
