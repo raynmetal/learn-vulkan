@@ -39,41 +39,13 @@ add_resources(vulkan-demo-textures
     resources/textures # base dir
     resources/textures/statue.jpg # resource
 )
-add_resources(the-mill-textures
-    # target base dir
-    resources/models/the_mill/textures
-
-    # textures
-    resources/models/the_mill/textures/Material_101_baseColor.png
-    resources/models/the_mill/textures/Material_102_baseColor.png
-    resources/models/the_mill/textures/Material_103_baseColor.png
-    resources/models/the_mill/textures/Material_106_baseColor.png
-    resources/models/the_mill/textures/Material_109_baseColor.png
-    resources/models/the_mill/textures/Material_152_baseColor.png
-    resources/models/the_mill/textures/Material_155_baseColor.png
-    resources/models/the_mill/textures/Material_158_baseColor.png
-    resources/models/the_mill/textures/Material_166_baseColor.png
-    resources/models/the_mill/textures/Material_1_baseColor.png
-    resources/models/the_mill/textures/Material_25_baseColor.png
-    resources/models/the_mill/textures/Material_26_baseColor.png
-    resources/models/the_mill/textures/Material_27_baseColor.png
-    resources/models/the_mill/textures/Material_28_baseColor.png
-    resources/models/the_mill/textures/Material_29_baseColor.png
-    resources/models/the_mill/textures/Material_2_baseColor.png
-    resources/models/the_mill/textures/Material_30_baseColor.png
-    resources/models/the_mill/textures/Material_31_baseColor.png
-    resources/models/the_mill/textures/Material_32_baseColor.png
-    resources/models/the_mill/textures/Material_33_baseColor.png
-    resources/models/the_mill/textures/Material_58_baseColor.png
-    resources/models/the_mill/textures/Material_59_baseColor.png
-    resources/models/the_mill/textures/Material_81_baseColor.png
-)
-add_resources(the-mill-model
-    resources/models/the_mill
-    # model and license
-    resources/models/the_mill/scene.bin
-    resources/models/the_mill/scene.gltf
-    resources/models/the_mill/license.txt
+add_resources(cardboard-box-model
+    # resource files base dir
+    resources/models/cardboard_box
+    # model
+    resources/models/cardboard_box/cardboard_box.obj
+    resources/models/cardboard_box/cardboard_box.mtl
+    resources/models/cardboard_box/defaultMat_baseColor.png
 )
 
 target_link_libraries(vulkan-demo PRIVATE
@@ -86,8 +58,7 @@ target_link_libraries(vulkan-demo PRIVATE
 add_dependencies(vulkan-demo
     vulkan-demo-shader
     vulkan-demo-textures
-    the-mill-model
-    the-mill-textures
+    cardboard-box-model
 )
 
 set(CPACK_RESOURCE_FILE_README ${CMAKE_CURRENT_SOURCE_DIR}/README.md)

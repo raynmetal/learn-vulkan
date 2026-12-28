@@ -35,6 +35,8 @@ _Chapter 1 - Vertex Buffers_
 
 _Chapter 0 - Hello Triangle_
 
+---
+
 ## LICENSE
 
 [raynmetal/learn-vulkan](https://www.github.com/raynmetal/learn-vulkan) is distributed
@@ -51,5 +53,5 @@ separately:
 
 - [Assimp](https://github.com/assimp/assimp)
 
-- [The Mill by cotman sam (CC-BY-NC-4.0)](https://sketchfab.com/3d-models/the-mill-485266e0d43e46a7bc7850d3d957571a)
+- [Cardboard box by macriciox (CC-BY-4.0)](https://sketchfab.com/3d-models/the-mill-485266e0d43e46a7bc7850d3d957571a)
 
