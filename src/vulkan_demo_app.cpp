@@ -17,6 +17,10 @@
 #include <glm/glm.hpp>
 #include <glm/gtc/matrix_transform.hpp>
 
+#include <assimp/Importer.hpp>
+#include <assimp/scene.h>
+#include <assimp/postprocess.h>
+
 #include "vertex.hpp"
 #include "model_view_projection.hpp"
 
@@ -44,6 +48,7 @@ void VulkanDemoApp::initVulkan() {
     createTextureImage();
     createTextureImageView();
     createTextureSampler();
+    loadModel();
     createVertexBuffer();
     createIndexBuffer();
     createUniformBuffers();
@@ -613,6 +618,22 @@ void VulkanDemoApp::createTextureSampler() {
     mTextureSampler = vk::raii::Sampler { mDeviceLogical, samplerInfo };
 }
 
+void VulkanDemoApp::loadModel() {
+    Assimp::Importer importer {};
+    const aiScene* scene { importer.ReadFile(kModelPath.c_str(),
+        aiProcess_CalcTangentSpace
+        | aiProcess_Triangulate
+        | aiProcess_JoinIdenticalVertices
+        | aiProcess_SortByPType
+    ) };
+
+    if(!scene) {
+        throw std::runtime_error("Failed to load model file!");
+    }
+
+    std::cout << "Succeeded in loading model!\n";
+}
+
 void VulkanDemoApp::createVertexBuffer() {
     // create buffer and buffer memory for transferring vertex data
     const vk::DeviceSize bufferSize {
@@ -906,7 +927,7 @@ void VulkanDemoApp::recordCommandBuffer(uint32_t imageIndex)  {
     commandBuffer.bindIndexBuffer(
         *mIndexBuffer, // buffer
         0, // offset to face data for this mesh
-        vk::IndexType::eUint16 // format of each index
+        vk::IndexTypeValue<decltype(kIndicesRectangle)::value_type>::value // 16 or 32 bits
     );
     commandBuffer.setViewport(0, vk::Viewport(
         0.f,                                          // start x
@@ -1270,7 +1291,7 @@ void VulkanDemoApp::initWindow() {
     assert(init && "Could not initialize SDL3 library");
     mpSDLWindow = SDL_CreateWindow(
         "Texture Mapping",
-        800, 600,
+        kWindowWidth, kWindowHeight,
         SDL_WINDOW_VULKAN | SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY
     );
 }
