@@ -1342,7 +1342,7 @@ void VulkanDemoApp::initWindow() {
     const bool init { SDL_Init(SDL_INIT_VIDEO) };
     assert(init && "Could not initialize SDL3 library");
     mpSDLWindow = SDL_CreateWindow(
-        "Texture Mapping",
+        "Model Loading",
         kWindowWidth, kWindowHeight,
         SDL_WINDOW_VULKAN | SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY
     );
