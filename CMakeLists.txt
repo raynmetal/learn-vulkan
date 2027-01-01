@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.23)
 
-project(learn-vulkan VERSION 0.3)
+project(learn-vulkan VERSION 0.4)
 
 add_executable(vulkan-demo WIN32)
 
@@ -36,8 +36,16 @@ add_slang_shaders(vulkan-demo-shader
 
 include(CopyResources.cmake)
 add_resources(vulkan-demo-textures
-    resources/textures
-    resources/textures/statue.jpg
+    resources/textures # base dir
+    resources/textures/statue.jpg # resource
+)
+add_resources(cardboard-box-model
+    # resource files base dir
+    resources/models/cardboard_box
+    # model
+    resources/models/cardboard_box/cardboard_box.obj
+    resources/models/cardboard_box/cardboard_box.mtl
+    resources/models/cardboard_box/defaultMat_baseColor.png
 )
 
 target_link_libraries(vulkan-demo PRIVATE
@@ -50,6 +58,7 @@ target_link_libraries(vulkan-demo PRIVATE
 add_dependencies(vulkan-demo
     vulkan-demo-shader
     vulkan-demo-textures
+    cardboard-box-model
 )
 
 set(CPACK_RESOURCE_FILE_README ${CMAKE_CURRENT_SOURCE_DIR}/README.md)

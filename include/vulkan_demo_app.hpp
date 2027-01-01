@@ -6,11 +6,17 @@
 #include <SDL3/SDL.h>
 #include <vulkan/vulkan_raii.hpp>
 
+#include "vertex.hpp"
+
 /**
  * @brief The number of frames that can be processed concurrently.
  *
  */
 constexpr int kMaxFramesInFlight { 2 };
+constexpr uint32_t kWindowWidth { 800 };
+constexpr uint32_t kWindowHeight { 600 };
+const std::string kModelDirectory { "resources/models/cardboard_box" };
+const std::string kModelFile { "cardboard_box.obj" };
 
 class VulkanDemoApp {
 public:
@@ -75,7 +81,11 @@ private:
      *
      * @returns First pixel format in the list supported by the underlying hardware.
      */
-    vk::Format findSupportedFormat(const std::vector<vk::Format>& candidates, vk::ImageTiling tiling, vk::FormatFeatureFlags features);
+    vk::Format findSupportedFormat(
+        const std::vector<vk::Format>& candidates,
+        vk::ImageTiling tiling,
+        vk::FormatFeatureFlags features
+    );
 
     /**
      * @brief Finds pixel format supported by hardware suitable for rendering, ideally
@@ -235,10 +245,16 @@ private:
     void createCommandPool();
 
     /**
+     * @brief Loads model (vertices, textures) from path specified at kModelPath
+     *
+     */
+    void loadModel();
+
+    /**
      * @brief Loads a texture from an image file, pushes it to a buffer on the GPU.
      *
      */
-    void createTextureImage();
+    void createTextureImage(const std::string& imagePath);
 
     /**
      * @brief As with the framebuffer textures, creates an image view specifying which
@@ -255,6 +271,7 @@ private:
      *
      */
     void createTextureSampler();
+
 
     /**
      * @brief Creates a buffer in GPU memory for holding vertex data.
@@ -654,6 +671,19 @@ private:
      * to any particular texture image.
      */
     vk::raii::Sampler mTextureSampler { nullptr };
+
+    /**
+     * @brief CPU side storage and representation for the vertices of the loaded model.
+     *
+     */
+    std::vector<Vertex> mVertices {};
+
+    /**
+     * @brief Indices into the vertex list, where every group of 3 describes a single
+     * face of the model.
+     *
+     */
+    std::vector<uint32_t> mIndices {};
 
     /**
      * @brief Handle of the buffer allocated in GPU memory for storing vertex data.

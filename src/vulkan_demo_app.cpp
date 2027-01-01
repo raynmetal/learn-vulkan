@@ -17,6 +17,10 @@
 #include <glm/glm.hpp>
 #include <glm/gtc/matrix_transform.hpp>
 
+#include <assimp/Importer.hpp>
+#include <assimp/scene.h>
+#include <assimp/postprocess.h>
+
 #include "vertex.hpp"
 #include "model_view_projection.hpp"
 
@@ -41,7 +45,7 @@ void VulkanDemoApp::initVulkan() {
     createDescriptorSetLayout();
     createGraphicsPipeline();
     createCommandPool();
-    createTextureImage();
+    loadModel();
     createTextureImageView();
     createTextureSampler();
     createVertexBuffer();
@@ -463,9 +467,9 @@ void VulkanDemoApp::createCommandBuffers() {
     mCommandBuffers = vk::raii::CommandBuffers { mDeviceLogical, allocInfo };
 }
 
-void VulkanDemoApp::createTextureImage() {
+void VulkanDemoApp::createTextureImage(const std::string& imagePath) {
     // load texture to be mapped from its source file
-    SDL_Surface* surface { IMG_Load("resources/textures/statue.jpg") };
+    SDL_Surface* surface { IMG_Load(imagePath.c_str()) };
 
     // guard: ensure texture was loaded successfully
     if(!surface) {
@@ -613,10 +617,79 @@ void VulkanDemoApp::createTextureSampler() {
     mTextureSampler = vk::raii::Sampler { mDeviceLogical, samplerInfo };
 }
 
+void VulkanDemoApp::loadModel() {
+    Assimp::Importer importer {};
+    const aiScene* scene { importer.ReadFile(
+        (kModelDirectory + "/" + kModelFile).c_str(),
+        aiProcess_Triangulate
+    ) };
+
+    // guard: exit if we attempt to load an invalid scene
+    if(!scene) {
+        throw std::runtime_error("Failed to load model file!");
+    }
+    if(!scene->mRootNode) {
+        throw std::runtime_error("Scene has no root node");
+    }
+    if(!scene->mNumMeshes) {
+        throw std::runtime_error("Scene has no meshes");
+    }
+    if(!scene->mNumMaterials) {
+        throw std::runtime_error("Scene has no materials");
+    }
+    std::cout << "Succeeded in loading model!\n";
+
+    // assume simple model with one mesh
+    const aiMesh* mesh { scene->mMeshes[0] };
+    if(!mesh) {
+        throw std::runtime_error("Scene has no meshes");
+    }
+
+    // ... and one texture
+    aiString texturePath;
+    scene->mMaterials[mesh->mMaterialIndex]->GetTexture(
+        aiTextureType::aiTextureType_DIFFUSE,
+        0,
+        &texturePath
+    );
+    if(texturePath.Empty()) {
+        throw std::runtime_error("Scene has no textures");
+    }
+
+    // store vertices and indices
+    for(auto i { 0 }; i < mesh->mNumVertices; ++i) {
+        const Vertex vertex {
+            .mPosition {
+                mesh->mVertices[i].x,
+                mesh->mVertices[i].y,
+                mesh->mVertices[i].z,
+            },
+            .mColor { 1.f, 1.f, 1.f },
+            .mTexCoord {
+                // '0' for the 0th UV channel
+                mesh->mTextureCoords[0][i].x,
+                mesh->mTextureCoords[0][i].y
+            },
+        };
+        mVertices.push_back(vertex);
+    }
+    for(auto i { 0 }; i < mesh->mNumFaces; ++i) {
+        mIndices.push_back(mesh->mFaces[i].mIndices[0]);
+        mIndices.push_back(mesh->mFaces[i].mIndices[1]);
+        mIndices.push_back(mesh->mFaces[i].mIndices[2]);
+    }
+
+    // explicitly create texture here
+    std::cout << "Texture image specified: " << texturePath.C_Str() << "\n";
+    createTextureImage(
+        kModelDirectory + "/" + texturePath.C_Str()
+    );
+}
+
 void VulkanDemoApp::createVertexBuffer() {
     // create buffer and buffer memory for transferring vertex data
     const vk::DeviceSize bufferSize {
-        sizeof(kVerticesRectangle[0]) * kVerticesRectangle.size()
+        sizeof(mVertices[0]) * mVertices.size()
     };
     auto [stagingBuffer, stagingBufferMemory] = createBuffer(
         bufferSize,
@@ -636,7 +709,7 @@ void VulkanDemoApp::createVertexBuffer() {
     );
 
     // copy over our triangle vertex data to this GPU accessible memory
-    memcpy(dataStaging, kVerticesRectangle.data(), bufferSize);
+    memcpy(dataStaging, mVertices.data(), bufferSize);
 
     // free this region of CPU memory
     //
@@ -662,7 +735,7 @@ void VulkanDemoApp::createVertexBuffer() {
 
 void VulkanDemoApp::createIndexBuffer() {
     const vk::DeviceSize bufferSize {
-        sizeof(kIndicesRectangle[0]) * kIndicesRectangle.size()
+        sizeof(mIndices[0]) * mIndices.size()
     };
     auto [stagingBuffer, stagingBufferMemory] = createBuffer (
         bufferSize,
@@ -674,7 +747,7 @@ void VulkanDemoApp::createIndexBuffer() {
     );
 
     void* data { stagingBufferMemory.mapMemory(0, bufferSize) };
-    memcpy(data, kIndicesRectangle.data(), static_cast<std::size_t>(bufferSize));
+    memcpy(data, mIndices.data(), static_cast<std::size_t>(bufferSize));
     stagingBufferMemory.unmapMemory();
 
     std::tie(mIndexBuffer, mIndexBufferMemory) = createBuffer(
@@ -906,7 +979,7 @@ void VulkanDemoApp::recordCommandBuffer(uint32_t imageIndex)  {
     commandBuffer.bindIndexBuffer(
         *mIndexBuffer, // buffer
         0, // offset to face data for this mesh
-        vk::IndexType::eUint16 // format of each index
+        vk::IndexTypeValue<decltype(mIndices)::value_type>::value // 16 or 32 bits
     );
     commandBuffer.setViewport(0, vk::Viewport(
         0.f,                                          // start x
@@ -933,7 +1006,7 @@ void VulkanDemoApp::recordCommandBuffer(uint32_t imageIndex)  {
         nullptr                           // array of offsets to dynamic descriptors(?)
     );
     commandBuffer.drawIndexed(
-        static_cast<uint32_t>(kIndicesRectangle.size()), // index count
+        static_cast<uint32_t>(mIndices.size()), // index count
         1, // no. of instances
         0, // offset of first index
         0, // offset of first vertex
@@ -1269,8 +1342,8 @@ void VulkanDemoApp::initWindow() {
     const bool init { SDL_Init(SDL_INIT_VIDEO) };
     assert(init && "Could not initialize SDL3 library");
     mpSDLWindow = SDL_CreateWindow(
-        "Texture Mapping",
-        800, 600,
+        "Model Loading",
+        kWindowWidth, kWindowHeight,
         SDL_WINDOW_VULKAN | SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY
     );
 }
