@@ -7,6 +7,12 @@ Maybe more afterwards.
 
 ## Progress Screenshots
 
+<img width="800" height="466" alt="spinning_cardboard_box" src="https://github.com/user-attachments/assets/4de69c5f-44f0-4f99-8be5-9f883bf5513d" />
+
+_Chapter 5 - Model Loading_
+
+---
+
 <img width="1153" height="950" alt="image" src="https://github.com/user-attachments/assets/8121a006-d54e-44e3-81c9-3f57f6fcee53" />
 
 _Chapter 4 - Depth Buffering_
